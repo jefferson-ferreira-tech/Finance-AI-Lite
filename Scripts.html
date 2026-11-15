@@ -1,0 +1,5353 @@
+<script>
+  (() => {
+    const STORAGE_KEY =
+      'financeAiLiteChatHistoryV2';
+
+    const SESSION_KEY =
+      'financeAiWebSessionId';
+
+    const MAX_HISTORY =
+      60;
+
+    const state = {
+      busy: false,
+      backendReady: false,
+      sessionId: null,
+      history: []
+    };
+
+    const chat =
+      document.getElementById(
+        'chat'
+      );
+
+    const form =
+      document.getElementById(
+        'message-form'
+      );
+
+    const input =
+      document.getElementById(
+        'message-input'
+      );
+
+    const sendButton =
+      document.getElementById(
+        'send-button'
+      );
+
+    const backendStatus =
+      document.getElementById(
+        'backend-status'
+      );
+
+    const clearChatButton =
+      document.getElementById(
+        'clear-chat'
+      );
+
+    const examples =
+      document.getElementById(
+        'examples'
+      );
+
+    const proactiveInsights =
+      document.getElementById(
+        'proactive-insights'
+      );
+
+    const proactiveInsightsList =
+      document.getElementById(
+        'proactive-insights-list'
+      );
+
+    const proactiveInsightsMeta =
+      document.getElementById(
+        'proactive-insights-meta'
+      );
+
+    const refreshInsightsButton =
+      document.getElementById(
+        'refresh-insights'
+      );
+
+    function createRequestId() {
+      if (
+        window.crypto &&
+        typeof window.crypto.randomUUID ===
+          'function'
+      ) {
+        return window.crypto.randomUUID();
+      }
+
+      return (
+        'web-' +
+        Date.now() +
+        '-' +
+        Math.random()
+          .toString(36)
+          .slice(2)
+      );
+    }
+
+    function getSessionId() {
+      try {
+        const existing =
+          window.sessionStorage
+            .getItem(
+              SESSION_KEY
+            );
+
+        if (existing) {
+          return existing;
+        }
+      } catch (e) {
+        // Segue com sessao em memoria.
+      }
+
+      const created =
+        createRequestId();
+
+      try {
+        window.sessionStorage
+          .setItem(
+            SESSION_KEY,
+            created
+          );
+      } catch (e) {
+        // A sessao continua valida enquanto a pagina estiver aberta.
+      }
+
+      return created;
+    }
+
+    function loadHistory() {
+      try {
+        const raw =
+          window.localStorage
+            .getItem(
+              STORAGE_KEY
+            );
+
+        if (!raw) {
+          state.history = [];
+          return;
+        }
+
+        const parsed =
+          JSON.parse(
+            raw
+          );
+
+        state.history =
+          Array.isArray(parsed)
+            ? parsed.slice(
+                -MAX_HISTORY
+              )
+            : [];
+      } catch (e) {
+        state.history = [];
+      }
+    }
+
+    function saveHistory() {
+      try {
+        window.localStorage
+          .setItem(
+            STORAGE_KEY,
+            JSON.stringify(
+              state.history.slice(
+                -MAX_HISTORY
+              )
+            )
+          );
+      } catch (e) {
+        // Falha local nao interfere no Finance AI.
+      }
+    }
+
+    function pushHistory(entry) {
+      state.history.push(
+        entry
+      );
+
+      if (
+        state.history.length >
+        MAX_HISTORY
+      ) {
+        state.history =
+          state.history.slice(
+            -MAX_HISTORY
+          );
+      }
+
+      saveHistory();
+    }
+
+    function clearHistory() {
+      state.history = [];
+
+      try {
+        window.localStorage
+          .removeItem(
+            STORAGE_KEY
+          );
+      } catch (e) {
+        // Sem impacto.
+      }
+
+      const rows =
+        chat.querySelectorAll(
+          '.message-row.dynamic-message'
+        );
+
+      rows.forEach(
+        row =>
+          row.remove()
+      );
+
+      examples.hidden =
+        false;
+
+      input.focus();
+    }
+
+    function setBackendStatus(
+      text,
+      mode
+    ) {
+      backendStatus.textContent =
+        text;
+
+      backendStatus.className =
+        'status-badge ' +
+        (
+          mode === 'ready'
+            ? 'status-ready'
+            : mode === 'error'
+              ? 'status-error'
+              : 'status-loading'
+        );
+    }
+
+    function scrollToBottom() {
+      requestAnimationFrame(
+        () => {
+          chat.scrollTop =
+            chat.scrollHeight;
+        }
+      );
+    }
+
+
+    function formatMoneyV54(value) {
+      const number = Number(value || 0);
+      return new Intl.NumberFormat(
+        'pt-BR',
+        { style: 'currency', currency: 'BRL' }
+      ).format(number);
+    }
+
+
+    function normalizeMonthLabelV125(value) {
+      const raw = String(value || '').trim();
+
+      if (!raw) {
+        return '';
+      }
+
+      const normalized = raw
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase();
+
+      const monthMap = {
+        jan: 'Jan', janeiro: 'Jan',
+        feb: 'Fev', fevereiro: 'Fev',
+        mar: 'Mar', marco: 'Mar', março: 'Mar',
+        apr: 'Abr', abril: 'Abr',
+        may: 'Mai', maio: 'Mai',
+        jun: 'Jun', junho: 'Jun',
+        jul: 'Jul', julho: 'Jul',
+        aug: 'Ago', agosto: 'Ago',
+        sep: 'Set', setembro: 'Set',
+        oct: 'Out', outubro: 'Out',
+        nov: 'Nov', novembro: 'Nov',
+        dec: 'Dez', dezembro: 'Dez'
+      };
+
+      return monthMap[normalized] || raw;
+    }
+
+    function formatPercentV54(value) {
+      if (
+        value === null ||
+        value === undefined ||
+        !Number.isFinite(Number(value))
+      ) {
+        return 'Sem base';
+      }
+
+      return new Intl.NumberFormat(
+        'pt-BR',
+        {
+          style: 'percent',
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1
+        }
+      ).format(Number(value));
+    }
+
+    function formatDateV54(value) {
+      const text = String(value || '');
+      const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return match
+        ? match[3] + '/' + match[2] + '/' + match[1]
+        : text;
+    }
+
+    function compactAdvancedPayload(response) {
+      if (
+        !response ||
+        !response.consultaAvancada ||
+        !response.dados
+      ) {
+        return null;
+      }
+
+      const data = JSON.parse(
+        JSON.stringify(response.dados)
+      );
+
+      ['resultados', 'ranking', 'grupos'].forEach(
+        key => {
+          if (Array.isArray(data[key])) {
+            data[key] = data[key].slice(0, 12);
+          }
+        }
+      );
+
+      return {
+        tipo: response.consultaAvancada,
+        dados: data,
+        ux: response.ux
+          ? JSON.parse(JSON.stringify(response.ux))
+          : null
+      };
+    }
+
+    function createAdvancedChip(label, value) {
+      const chip = document.createElement('span');
+      chip.className = 'advanced-filter-chip';
+
+      const key = document.createElement('span');
+      key.className = 'advanced-filter-key';
+      key.textContent = label;
+
+      const val = document.createElement('strong');
+      val.textContent = value;
+
+      chip.appendChild(key);
+      chip.appendChild(val);
+      return chip;
+    }
+
+    function appendAdvancedMeta(wrapper, advanced) {
+      const ux = advanced && advanced.ux
+        ? advanced.ux
+        : {};
+
+      const meta = document.createElement('div');
+      meta.className = 'advanced-meta';
+
+      [
+        ux.periodo ? ['Período', ux.periodo] : null,
+        ux.periodoAnterior ? ['Anterior', ux.periodoAnterior] : null,
+        ux.periodoAtual ? ['Atual', ux.periodoAtual] : null
+      ]
+        .filter(Boolean)
+        .forEach(
+          item => {
+            meta.appendChild(
+              createAdvancedChip(item[0], item[1])
+            );
+          }
+        );
+
+      const filters = Array.isArray(ux.filtros)
+        ? ux.filtros
+        : [];
+
+      filters.forEach(
+        item => {
+          meta.appendChild(
+            createAdvancedChip(
+              String(item.rotulo || 'Filtro'),
+              String(item.valor || '')
+            )
+          );
+        }
+      );
+
+      if (ux.agrupamento) {
+        meta.appendChild(
+          createAdvancedChip('Agrupamento', ux.agrupamento)
+        );
+      }
+
+      if (ux.metrica) {
+        meta.appendChild(
+          createAdvancedChip('Métrica', ux.metrica)
+        );
+      }
+
+      if (meta.childNodes.length) {
+        wrapper.appendChild(meta);
+      }
+    }
+
+    function appendAdvancedEmpty(wrapper, text) {
+      const empty = document.createElement('div');
+      empty.className = 'advanced-empty-state';
+
+      const title = document.createElement('strong');
+      title.textContent = 'Nenhum resultado';
+
+      const description = document.createElement('span');
+      description.textContent =
+        text || 'Não encontrei lançamentos com esses filtros.';
+
+      empty.appendChild(title);
+      empty.appendChild(description);
+      wrapper.appendChild(empty);
+    }
+
+    function appendAdvancedKpis(wrapper, items) {
+      const grid = document.createElement('div');
+      grid.className = 'advanced-kpis';
+
+      items.forEach(
+        item => {
+          const card = document.createElement('div');
+          card.className = 'advanced-kpi';
+
+          const label = document.createElement('span');
+          label.textContent = item.label;
+
+          const value = document.createElement('strong');
+          value.textContent = item.value;
+
+          card.appendChild(label);
+          card.appendChild(value);
+          grid.appendChild(card);
+        }
+      );
+
+      wrapper.appendChild(grid);
+    }
+
+    function advancedMetricValue(item, metric) {
+      if (metric === 'quantidade') {
+        return String(Number(item.quantidade || 0));
+      }
+      return formatMoneyV54(Number(item[metric] || 0));
+    }
+
+    function renderAdvancedSearch(wrapper, advanced) {
+      const data = advanced.dados || {};
+      const summary = data.resumo || {};
+
+      appendAdvancedKpis(
+        wrapper,
+        [
+          {
+            label: 'Encontrados',
+            value: String(Number(data.totalSemLimite || data.total || 0))
+          },
+          {
+            label: 'Despesas',
+            value: formatMoneyV54(summary.despesas)
+          },
+          {
+            label: 'Receitas',
+            value: formatMoneyV54(summary.receitas)
+          },
+          {
+            label: 'Soma',
+            value: formatMoneyV54(summary.valorTotal)
+          }
+        ]
+      );
+
+      const rows = Array.isArray(data.resultados)
+        ? data.resultados
+        : [];
+
+      if (!rows.length) {
+        appendAdvancedEmpty(wrapper);
+        return;
+      }
+
+      const list = document.createElement('div');
+      list.className = 'advanced-list';
+
+      rows.slice(0, 10).forEach(
+        item => {
+          const row = document.createElement('div');
+          row.className = 'advanced-transaction-row';
+
+          const main = document.createElement('div');
+          main.className = 'advanced-transaction-main';
+
+          const title = document.createElement('strong');
+          title.textContent = String(item.descricao || 'Lançamento');
+
+          const detail = document.createElement('span');
+          detail.textContent = [
+            formatDateV54(item.dataUsada || item.data),
+            item.categoria,
+            item.conta || item.cartao
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+          main.appendChild(title);
+          main.appendChild(detail);
+
+          const value = document.createElement('strong');
+          value.className = 'advanced-money';
+          value.textContent = formatMoneyV54(item.valor);
+
+          row.appendChild(main);
+          row.appendChild(value);
+          list.appendChild(row);
+        }
+      );
+
+      wrapper.appendChild(list);
+
+      const total = Number(data.totalSemLimite || data.total || 0);
+
+      if (total > Math.min(rows.length, 10)) {
+        const note = document.createElement('div');
+        note.className = 'advanced-result-note';
+        note.textContent =
+          'Mostrando até 10 de ' + total + ' lançamentos.';
+        wrapper.appendChild(note);
+      }
+    }
+
+    function renderAdvancedRanking(wrapper, advanced) {
+      const data = advanced.dados || {};
+      const ranking = Array.isArray(data.ranking)
+        ? data.ranking
+        : [];
+
+      if (!ranking.length) {
+        appendAdvancedEmpty(
+          wrapper,
+          'Não encontrei grupos para montar este ranking.'
+        );
+        return;
+      }
+
+      const metric = String(
+        data.metrica ||
+        (advanced.ux && advanced.ux.metrica) ||
+        'valorTotal'
+      );
+
+      const values = ranking.map(
+        item => Number(item[metric] || 0)
+      );
+
+      const max = Math.max(0, ...values);
+
+      const list = document.createElement('div');
+      list.className = 'advanced-ranking';
+
+      ranking.slice(0, 10).forEach(
+        item => {
+          const row = document.createElement('div');
+          row.className = 'advanced-ranking-row';
+
+          const head = document.createElement('div');
+          head.className = 'advanced-ranking-head';
+
+          const label = document.createElement('span');
+          label.textContent =
+            '#' +
+            String(item.posicao || '') +
+            ' ' +
+            String(item.rotulo || '(Não informado)');
+
+          const value = document.createElement('strong');
+          value.textContent = advancedMetricValue(item, metric);
+
+          head.appendChild(label);
+          head.appendChild(value);
+
+          const track = document.createElement('div');
+          track.className = 'advanced-bar-track';
+
+          const bar = document.createElement('div');
+          bar.className = 'advanced-bar';
+
+          const current = Number(item[metric] || 0);
+          bar.style.width =
+            (
+              max > 0
+                ? Math.max(
+                    4,
+                    Math.min(100, (current / max) * 100)
+                  )
+                : 0
+            ) + '%';
+
+          track.appendChild(bar);
+          row.appendChild(head);
+          row.appendChild(track);
+          list.appendChild(row);
+        }
+      );
+
+      wrapper.appendChild(list);
+    }
+
+    function renderAdvancedLargest(wrapper, advanced) {
+      const ranking =
+        advanced &&
+        advanced.dados &&
+        Array.isArray(advanced.dados.ranking)
+          ? advanced.dados.ranking
+          : [];
+
+      if (!ranking.length) {
+        appendAdvancedEmpty(wrapper);
+        return;
+      }
+
+      const list = document.createElement('div');
+      list.className = 'advanced-list';
+
+      ranking.slice(0, 10).forEach(
+        item => {
+          const row = document.createElement('div');
+          row.className = 'advanced-transaction-row';
+
+          const rank = document.createElement('span');
+          rank.className = 'advanced-rank-number';
+          rank.textContent = '#' + String(item.posicao || '');
+
+          const main = document.createElement('div');
+          main.className = 'advanced-transaction-main';
+
+          const title = document.createElement('strong');
+          title.textContent = String(item.descricao || 'Lançamento');
+
+          const detail = document.createElement('span');
+          detail.textContent = [
+            formatDateV54(item.dataUsada || item.data),
+            item.categoria,
+            item.conta || item.cartao
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+          main.appendChild(title);
+          main.appendChild(detail);
+
+          const value = document.createElement('strong');
+          value.className = 'advanced-money';
+          value.textContent = formatMoneyV54(item.valor);
+
+          row.appendChild(rank);
+          row.appendChild(main);
+          row.appendChild(value);
+          list.appendChild(row);
+        }
+      );
+
+      wrapper.appendChild(list);
+    }
+
+    function comparisonCardV54(label, item) {
+      const card = document.createElement('div');
+      card.className = 'advanced-comparison-card';
+
+      const title = document.createElement('span');
+      title.textContent = label;
+
+      const values = document.createElement('strong');
+      values.textContent =
+        formatMoneyV54(item && item.anterior) +
+        ' → ' +
+        formatMoneyV54(item && item.atual);
+
+      const delta = document.createElement('span');
+      const rawDelta = Number(item && item.delta || 0);
+
+      delta.className =
+        'advanced-delta ' +
+        (
+          rawDelta > 0
+            ? 'delta-up'
+            : rawDelta < 0
+              ? 'delta-down'
+              : 'delta-flat'
+        );
+
+      delta.textContent =
+        (rawDelta > 0 ? '+' : '') +
+        formatMoneyV54(rawDelta) +
+        ' · ' +
+        formatPercentV54(item && item.percentual);
+
+      card.appendChild(title);
+      card.appendChild(values);
+      card.appendChild(delta);
+      return card;
+    }
+
+    function renderAdvancedComparison(wrapper, advanced) {
+      const data = advanced.dados || {};
+      const comparison = data.comparacao || {};
+
+      const grid = document.createElement('div');
+      grid.className = 'advanced-comparison-grid';
+
+      [
+        ['Despesas', comparison.despesas],
+        ['Receitas', comparison.receitas],
+        ['Resultado', comparison.resultado]
+      ].forEach(
+        item => {
+          if (item[1]) {
+            grid.appendChild(
+              comparisonCardV54(item[0], item[1])
+            );
+          }
+        }
+      );
+
+      if (grid.childNodes.length) {
+        wrapper.appendChild(grid);
+      }
+
+      const groups = Array.isArray(data.grupos)
+        ? data.grupos
+        : [];
+
+      if (groups.length) {
+        const list = document.createElement('div');
+        list.className = 'advanced-comparison-list';
+
+        groups.slice(0, 8).forEach(
+          item => {
+            const row = document.createElement('div');
+            row.className = 'advanced-comparison-row';
+
+            const label = document.createElement('strong');
+            label.textContent = String(
+              item.rotulo || item.chave || 'Grupo'
+            );
+
+            const values = document.createElement('span');
+            values.textContent =
+              formatMoneyV54(item.anterior) +
+              ' → ' +
+              formatMoneyV54(item.atual);
+
+            const delta = document.createElement('span');
+            delta.className = 'advanced-delta-inline';
+            delta.textContent =
+              (Number(item.delta || 0) > 0 ? '+' : '') +
+              formatMoneyV54(item.delta);
+
+            row.appendChild(label);
+            row.appendChild(values);
+            row.appendChild(delta);
+            list.appendChild(row);
+          }
+        );
+
+        wrapper.appendChild(list);
+      }
+    }
+
+    function renderAdvancedGrowth(wrapper, advanced) {
+      const ranking =
+        advanced &&
+        advanced.dados &&
+        Array.isArray(advanced.dados.ranking)
+          ? advanced.dados.ranking
+          : [];
+
+      if (!ranking.length) {
+        appendAdvancedEmpty(
+          wrapper,
+          'Nenhuma categoria cresceu nos períodos comparados.'
+        );
+        return;
+      }
+
+      const list = document.createElement('div');
+      list.className = 'advanced-growth-list';
+
+      ranking.slice(0, 10).forEach(
+        item => {
+          const row = document.createElement('div');
+          row.className = 'advanced-growth-row';
+
+          const main = document.createElement('div');
+          main.className = 'advanced-growth-main';
+
+          const title = document.createElement('strong');
+          title.textContent =
+            '#' +
+            String(item.posicao || '') +
+            ' ' +
+            String(item.rotulo || 'Categoria');
+
+          const values = document.createElement('span');
+          values.textContent =
+            formatMoneyV54(item.anterior) +
+            ' → ' +
+            formatMoneyV54(item.atual);
+
+          main.appendChild(title);
+          main.appendChild(values);
+
+          const delta = document.createElement('div');
+          delta.className = 'advanced-growth-delta';
+
+          const money = document.createElement('strong');
+          money.textContent =
+            '+' + formatMoneyV54(item.delta);
+
+          const percentage = document.createElement('span');
+          percentage.textContent =
+            formatPercentV54(item.percentual);
+
+          delta.appendChild(money);
+          delta.appendChild(percentage);
+
+          row.appendChild(main);
+          row.appendChild(delta);
+          list.appendChild(row);
+        }
+      );
+
+      wrapper.appendChild(list);
+    }
+
+    function renderAdvancedResponse(container, advanced) {
+      if (
+        !advanced ||
+        !advanced.tipo ||
+        !advanced.dados
+      ) {
+        return;
+      }
+
+      const details = document.createElement('details');
+      details.className = 'advanced-result';
+      details.open = true;
+
+      const summary = document.createElement('summary');
+
+      const title = document.createElement('span');
+      title.className = 'advanced-result-title';
+      title.textContent =
+        (advanced.ux && advanced.ux.titulo) ||
+        'Detalhes da consulta';
+
+      const hint = document.createElement('span');
+      hint.className = 'advanced-result-hint';
+      hint.textContent = 'Ver dados';
+
+      summary.appendChild(title);
+      summary.appendChild(hint);
+
+      const body = document.createElement('div');
+      body.className = 'advanced-result-body';
+
+      appendAdvancedMeta(body, advanced);
+
+      if (advanced.tipo === 'Busca') {
+        renderAdvancedSearch(body, advanced);
+      } else if (advanced.tipo === 'RankingAgrupado') {
+        renderAdvancedRanking(body, advanced);
+      } else if (advanced.tipo === 'MaioresLancamentos') {
+        renderAdvancedLargest(body, advanced);
+      } else if (advanced.tipo === 'CompararPeriodos') {
+        renderAdvancedComparison(body, advanced);
+      } else if (advanced.tipo === 'CrescimentoCategorias') {
+        renderAdvancedGrowth(body, advanced);
+      }
+
+      details.appendChild(summary);
+      details.appendChild(body);
+      container.appendChild(details);
+    }
+
+
+    // ================================================================
+    // RC3 F4.3 — RENDER ESTRUTURADO DE FATURAS + NBSP PARA COPY/PASTE
+    // ================================================================
+
+    function createFinanceNodeF41(
+      tag,
+      className,
+      text
+    ) {
+      const node =
+        document.createElement(
+          tag
+        );
+
+      if (className) {
+        node.className =
+          className;
+      }
+
+      if (
+        text !== undefined &&
+        text !== null
+      ) {
+        node.textContent =
+          String(
+            text
+          );
+      }
+
+      return node;
+    }
+
+    function normalizeFinanceResponseF41(
+      text
+    ) {
+      return String(
+        text || ''
+      )
+        .replace(
+          /\r\n?/g,
+          '\n'
+        )
+        .trim();
+    }
+
+    function financeParagraphsF41(
+      text
+    ) {
+      const normalized =
+        normalizeFinanceResponseF41(
+          text
+        );
+
+      if (!normalized) {
+        return [];
+      }
+
+      return normalized
+        .split(
+          /\n\s*\n+/g
+        )
+        .map(item =>
+          item.trim()
+        )
+        .filter(Boolean);
+    }
+
+    function financeLinesF41(
+      block
+    ) {
+      return String(
+        block || ''
+      )
+        .split(
+          '\n'
+        )
+        .map(item =>
+          item.trim()
+        )
+        .filter(Boolean);
+    }
+
+    function parseFinanceRowF41(
+      line
+    ) {
+      const raw =
+        String(
+          line || ''
+        ).trim();
+
+      const index =
+        raw.indexOf(
+          ':'
+        );
+
+      if (
+        index <= 0
+      ) {
+        return {
+          label: '',
+          value: raw
+        };
+      }
+
+      return {
+        label:
+          raw.slice(
+            0,
+            index
+          ).trim(),
+        value:
+          raw.slice(
+            index + 1
+          ).trim()
+      };
+    }
+
+    function financeStatusClassF41(
+      value
+    ) {
+      const normalized =
+        String(
+          value || ''
+        )
+          .toLowerCase()
+          .normalize(
+            'NFD'
+          )
+          .replace(
+            /[\u0300-\u036f]/g,
+            ''
+          );
+
+      if (
+        normalized ===
+          'paga'
+      ) {
+        return 'status-paid';
+      }
+
+      if (
+        normalized ===
+          'vencida'
+      ) {
+        return 'status-overdue';
+      }
+
+      if (
+        normalized ===
+          'em aberto'
+      ) {
+        return 'status-open';
+      }
+
+      return '';
+    }
+
+    function appendFinanceRowsF41(
+      container,
+      lines
+    ) {
+      lines
+        .filter(Boolean)
+        .forEach(line => {
+          const parsed =
+            parseFinanceRowF41(
+              line
+            );
+
+          const row =
+            createFinanceNodeF41(
+              'div',
+              'invoice-summary-row'
+            );
+
+          if (
+            parsed.label
+          ) {
+            row.appendChild(
+              createFinanceNodeF41(
+                'span',
+                'invoice-summary-label',
+                parsed.label + ':\u00A0'
+              )
+            );
+
+            if (
+              parsed.label ===
+                'Status'
+            ) {
+              const status =
+                createFinanceNodeF41(
+                  'span',
+                  'invoice-status ' +
+                    financeStatusClassF41(
+                      parsed.value
+                    ),
+                  parsed.value
+                );
+
+              row.appendChild(
+                status
+              );
+            } else {
+              row.appendChild(
+                createFinanceNodeF41(
+                  'span',
+                  'invoice-summary-value',
+                  parsed.value
+                )
+              );
+            }
+          } else {
+            row.appendChild(
+              createFinanceNodeF41(
+                'span',
+                'invoice-summary-value invoice-summary-value-full',
+                parsed.value
+              )
+            );
+          }
+
+          container.appendChild(
+            row
+          );
+        });
+    }
+
+    function renderInvoiceItemF41(
+      parent,
+      block
+    ) {
+      const lines =
+        financeLinesF41(
+          block
+        );
+
+      if (!lines.length) {
+        return;
+      }
+
+      const item =
+        createFinanceNodeF41(
+          'div',
+          'invoice-line-item'
+        );
+
+      item.appendChild(
+        createFinanceNodeF41(
+          'div',
+          'invoice-item-main',
+          lines[0]
+        )
+      );
+
+      if (
+        lines.length >
+        1
+      ) {
+        item.appendChild(
+          createFinanceNodeF41(
+            'div',
+            'invoice-item-meta',
+            lines
+              .slice(
+                1
+              )
+              .join(
+                ' '
+              )
+          )
+        );
+      }
+
+      parent.appendChild(
+        item
+      );
+    }
+
+    function renderInvoiceSummaryF41(
+      parent,
+      block,
+      forceTitle = false
+    ) {
+      const lines =
+        financeLinesF41(
+          block
+        );
+
+      if (!lines.length) {
+        return;
+      }
+
+      const summary =
+        createFinanceNodeF41(
+          'div',
+          'invoice-summary-card'
+        );
+
+      const hasTitle =
+        lines[0] ===
+        'Resumo';
+
+      if (
+        hasTitle ||
+        forceTitle
+      ) {
+        summary.appendChild(
+          createFinanceNodeF41(
+            'div',
+            'invoice-summary-title',
+            hasTitle
+              ? lines[0]
+              : 'Resumo'
+          )
+        );
+      }
+
+      appendFinanceRowsF41(
+        summary,
+        hasTitle
+          ? lines.slice(
+              1
+            )
+          : lines
+      );
+
+      parent.appendChild(
+        summary
+      );
+    }
+
+    function renderInvoiceCardF41(
+      parent,
+      block
+    ) {
+      const lines =
+        financeLinesF41(
+          block
+        );
+
+      if (!lines.length) {
+        return;
+      }
+
+      const card =
+        createFinanceNodeF41(
+          'div',
+          'invoice-overview-card'
+        );
+
+      card.appendChild(
+        createFinanceNodeF41(
+          'div',
+          'invoice-overview-title',
+          lines[0]
+        )
+      );
+
+      appendFinanceRowsF41(
+        card,
+        lines.slice(
+          1
+        )
+      );
+
+      parent.appendChild(
+        card
+      );
+    }
+
+    function renderDetailedInvoiceF41(
+      container,
+      paragraphs
+    ) {
+      const root =
+        createFinanceNodeF41(
+          'div',
+          'invoice-response'
+        );
+
+      root.appendChild(
+        createFinanceNodeF41(
+          'div',
+          'invoice-response-title',
+          paragraphs[0]
+        )
+      );
+
+      const items =
+        createFinanceNodeF41(
+          'div',
+          'invoice-items-list'
+        );
+
+      let hasItems =
+        false;
+
+      paragraphs
+        .slice(
+          1
+        )
+        .forEach(block => {
+          if (
+            /^\d+\.\s/.test(
+              block
+            )
+          ) {
+            renderInvoiceItemF41(
+              items,
+              block
+            );
+
+            hasItems =
+              true;
+
+            return;
+          }
+
+          if (
+            block ===
+              'Resumo' ||
+            block.startsWith(
+              'Resumo\n'
+            )
+          ) {
+            renderInvoiceSummaryF41(
+              root,
+              block,
+              true
+            );
+
+            return;
+          }
+
+          // Resposta de resumo de uma única fatura,
+          // sem a palavra "Resumo" no backend.
+          renderInvoiceSummaryF41(
+            root,
+            block,
+            true
+          );
+        });
+
+      if (
+        hasItems
+      ) {
+        const summary =
+          root.querySelector(
+            '.invoice-summary-card'
+          );
+
+        if (
+          summary
+        ) {
+          root.insertBefore(
+            items,
+            summary
+          );
+        } else {
+          root.appendChild(
+            items
+          );
+        }
+      }
+
+      container.appendChild(
+        root
+      );
+    }
+
+    function renderInvoiceOverviewF41(
+      container,
+      paragraphs
+    ) {
+      const root =
+        createFinanceNodeF41(
+          'div',
+          'invoice-response'
+        );
+
+      const first =
+        paragraphs[0];
+
+      let title =
+        first;
+
+      let topValue =
+        '';
+
+      if (
+        first.startsWith(
+          'Total em faturas abertas:'
+        )
+      ) {
+        const parsed =
+          parseFinanceRowF41(
+            first
+          );
+
+        title =
+          parsed.label;
+
+        topValue =
+          parsed.value;
+      }
+
+      root.appendChild(
+        createFinanceNodeF41(
+          'div',
+          'invoice-response-title',
+          title
+        )
+      );
+
+      if (
+        topValue
+      ) {
+        const topTotal =
+          createFinanceNodeF41(
+            'div',
+            'invoice-grand-total'
+          );
+
+        topTotal.appendChild(
+          createFinanceNodeF41(
+            'span',
+            'invoice-grand-total-label',
+            'Total:\u00A0'
+          )
+        );
+
+        topTotal.appendChild(
+          createFinanceNodeF41(
+            'strong',
+            'invoice-grand-total-value',
+            topValue
+          )
+        );
+
+        root.appendChild(
+          topTotal
+        );
+      }
+
+      const list =
+        createFinanceNodeF41(
+          'div',
+          'invoice-overview-list'
+        );
+
+      let finalTotal =
+        '';
+
+      paragraphs
+        .slice(
+          1
+        )
+        .forEach(block => {
+          if (
+            block.startsWith(
+              'Total a pagar:'
+            )
+          ) {
+            finalTotal =
+              parseFinanceRowF41(
+                block
+              ).value;
+
+            return;
+          }
+
+          renderInvoiceCardF41(
+            list,
+            block
+          );
+        });
+
+      if (
+        list.childElementCount
+      ) {
+        root.appendChild(
+          list
+        );
+      }
+
+      if (
+        finalTotal
+      ) {
+        const total =
+          createFinanceNodeF41(
+            'div',
+            'invoice-grand-total'
+          );
+
+        total.appendChild(
+          createFinanceNodeF41(
+            'span',
+            'invoice-grand-total-label',
+            'Total a pagar:\u00A0'
+          )
+        );
+
+        total.appendChild(
+          createFinanceNodeF41(
+            'strong',
+            'invoice-grand-total-value',
+            finalTotal
+          )
+        );
+
+        root.appendChild(
+          total
+        );
+      }
+
+      container.appendChild(
+        root
+      );
+    }
+
+    function renderInvoiceResponseF41(
+      container,
+      text
+    ) {
+      const paragraphs =
+        financeParagraphsF41(
+          text
+        );
+
+      if (!paragraphs.length) {
+        return false;
+      }
+
+      const first =
+        paragraphs[0];
+
+      if (
+        /^Fatura .+ — .+\/\d{4}$/.test(
+          first
+        )
+      ) {
+        renderDetailedInvoiceF41(
+          container,
+          paragraphs
+        );
+
+        return true;
+      }
+
+      if (
+        first ===
+          'Faturas em aberto' ||
+        first ===
+          'Próxima fatura' ||
+        first.startsWith(
+          'Total em faturas abertas:'
+        )
+      ) {
+        renderInvoiceOverviewF41(
+          container,
+          paragraphs
+        );
+
+        return true;
+      }
+
+      return false;
+    }
+
+    function buildResponseBody(
+      container,
+      text,
+      options = {}
+    ) {
+      const raw =
+        String(
+          text || ''
+        );
+
+      if (
+        options.role ===
+          'assistant' &&
+        renderInvoiceResponseF41(
+          container,
+          raw
+        )
+      ) {
+        if (options.advanced) {
+          renderAdvancedResponse(
+            container,
+            options.advanced
+          );
+        }
+
+        return;
+      }
+
+      const parts =
+        raw.includes(' · ')
+          ? raw
+              .split(' · ')
+              .map(item =>
+                item.trim()
+              )
+              .filter(Boolean)
+          : [];
+
+      const isSingleLine =
+        !/[\r\n]/.test(
+          raw
+        );
+
+      if (
+        isSingleLine &&
+        parts.length >= 3
+      ) {
+        const structured =
+          document.createElement(
+            'div'
+          );
+
+        structured.className =
+          'structured-response';
+
+        parts.forEach(
+          part => {
+            const item =
+              document.createElement(
+                'div'
+              );
+
+            item.className =
+              'structured-item';
+
+            item.textContent =
+              part;
+
+            structured.appendChild(
+              item
+            );
+          }
+        );
+
+        container.appendChild(
+          structured
+        );
+
+        if (options.advanced) {
+          renderAdvancedResponse(
+            container,
+            options.advanced
+          );
+        }
+
+        return;
+      }
+
+      const narrative =
+        document.createElement(
+          'div'
+        );
+
+      narrative.className =
+        'response-narrative';
+
+      narrative.textContent =
+        raw;
+
+      container.appendChild(
+        narrative
+      );
+
+      if (options.advanced) {
+        renderAdvancedResponse(
+          container,
+          options.advanced
+        );
+      }
+    }
+
+    function responseTagClass(
+      nature
+    ) {
+      const allowed = [
+        'consulta',
+        'acao',
+        'confirmacao',
+        'atencao'
+      ];
+
+      return allowed.includes(
+        nature
+      )
+        ? 'tag-' + nature
+        : '';
+    }
+
+    function disableConfirmationButtons() {
+      document
+        .querySelectorAll(
+          '.confirmation-button'
+        )
+        .forEach(
+          button => {
+            button.disabled =
+              true;
+          }
+        );
+    }
+
+    function addConfirmationActions(
+      bubble
+    ) {
+      const actions =
+        document.createElement(
+          'div'
+        );
+
+      actions.className =
+        'confirmation-actions';
+
+      const confirm =
+        document.createElement(
+          'button'
+        );
+
+      confirm.type =
+        'button';
+
+      confirm.className =
+        'confirmation-button confirm';
+
+      confirm.textContent =
+        'Confirmar';
+
+      confirm.addEventListener(
+        'click',
+        () => {
+          disableConfirmationButtons();
+          sendMessage(
+            'CONFIRMAR'
+          );
+        }
+      );
+
+      const cancel =
+        document.createElement(
+          'button'
+        );
+
+      cancel.type =
+        'button';
+
+      cancel.className =
+        'confirmation-button cancel';
+
+      cancel.textContent =
+        'Cancelar';
+
+      cancel.addEventListener(
+        'click',
+        () => {
+          disableConfirmationButtons();
+          sendMessage(
+            'CANCELAR'
+          );
+        }
+      );
+
+      actions.appendChild(
+        confirm
+      );
+
+      actions.appendChild(
+        cancel
+      );
+
+      bubble.appendChild(
+        actions
+      );
+    }
+
+    function addMessage(
+      role,
+      text,
+      options = {}
+    ) {
+      const row =
+        document.createElement(
+          'div'
+        );
+
+      row.className =
+        'message-row dynamic-message ' +
+        role +
+        (
+          options.error
+            ? ' error'
+            : ''
+        ) +
+        (
+          options.loading
+            ? ' loading'
+            : ''
+        );
+
+      const bubble =
+        document.createElement(
+          'div'
+        );
+
+      bubble.className =
+        'message-bubble';
+
+      const head =
+        document.createElement(
+          'div'
+        );
+
+      head.className =
+        'message-head';
+
+      const label =
+        document.createElement(
+          'span'
+        );
+
+      label.className =
+        'message-label';
+
+      label.textContent =
+        role === 'user'
+          ? 'Você'
+          : 'Finance AI';
+
+      head.appendChild(
+        label
+      );
+
+      if (
+        role === 'assistant' &&
+        options.tag
+      ) {
+        const tag =
+          document.createElement(
+            'span'
+          );
+
+        tag.className =
+          'response-tag ' +
+          responseTagClass(
+            options.nature
+          );
+
+        tag.textContent =
+          options.tag;
+
+        head.appendChild(
+          tag
+        );
+      }
+
+      const body =
+        document.createElement(
+          'div'
+        );
+
+      body.className =
+        'message-text';
+
+      if (options.loading) {
+        const dots =
+          document.createElement(
+            'span'
+          );
+
+        dots.className =
+          'typing-dots';
+
+        for (
+          let i = 0;
+          i < 3;
+          i++
+        ) {
+          dots.appendChild(
+            document.createElement(
+              'span'
+            )
+          );
+        }
+
+        body.appendChild(
+          dots
+        );
+      } else {
+        buildResponseBody(
+          body,
+          text,
+          {
+            advanced:
+              options.advanced ||
+              null,
+            role:
+              role
+          }
+        );
+      }
+
+      bubble.appendChild(
+        head
+      );
+
+      bubble.appendChild(
+        body
+      );
+
+      if (
+        options.confirmation
+      ) {
+        addConfirmationActions(
+          bubble
+        );
+      }
+
+      row.appendChild(
+        bubble
+      );
+
+      chat.appendChild(
+        row
+      );
+
+      scrollToBottom();
+
+      if (
+        !options.loading &&
+        options.persist !== false
+      ) {
+        pushHistory({
+          role:
+            role,
+          text:
+            String(
+              text || ''
+            ),
+          error:
+            !!options.error,
+          nature:
+            options.nature || '',
+          tag:
+            options.tag || '',
+          confirmation:
+            !!options.confirmation,
+          advanced:
+            options.advanced ||
+            null,
+          createdAt:
+            Date.now()
+        });
+
+        examples.hidden =
+          true;
+      }
+
+      return row;
+    }
+
+    function restoreHistory() {
+      if (
+        !state.history.length
+      ) {
+        examples.hidden =
+          false;
+        return;
+      }
+
+      examples.hidden =
+        true;
+
+      state.history
+        .forEach(
+          item => {
+            addMessage(
+              item.role,
+              item.text,
+              {
+                error:
+                  item.error,
+                nature:
+                  item.nature,
+                tag:
+                  item.tag,
+                confirmation:
+                  false,
+                advanced:
+                  item.advanced ||
+                  null,
+                persist:
+                  false
+              }
+            );
+          }
+        );
+
+      scrollToBottom();
+    }
+
+    function removeNode(node) {
+      if (
+        node &&
+        node.parentNode
+      ) {
+        node.parentNode.removeChild(
+          node
+        );
+      }
+    }
+
+    function resizeInput() {
+      input.style.height =
+        'auto';
+
+      input.style.height =
+        Math.min(
+          input.scrollHeight,
+          150
+        ) +
+        'px';
+    }
+
+    function setBusy(value) {
+      state.busy =
+        value;
+
+      sendButton.disabled =
+        value ||
+        !state.backendReady;
+
+      input.disabled =
+        value;
+
+      document
+        .querySelectorAll(
+          '.quick-action, .advanced-shortcut'
+        )
+        .forEach(
+          button => {
+            button.disabled =
+              value ||
+              !state.backendReady;
+          }
+        );
+    }
+
+    function formatBackendError(
+      error
+    ) {
+      if (!error) {
+        return 'Erro inesperado ao acessar o backend.';
+      }
+
+      if (
+        typeof error ===
+        'string'
+      ) {
+        return error;
+      }
+
+      return (
+        error.message ||
+        error.details ||
+        'Erro inesperado ao acessar o backend.'
+      );
+    }
+
+    function handleResponse(
+      loadingNode,
+      response
+    ) {
+      removeNode(
+        loadingNode
+      );
+
+      const message =
+        response &&
+        response.mensagem
+          ? response.mensagem
+          : 'Solicitação processada, mas o backend não retornou uma mensagem.';
+
+      addMessage(
+        'assistant',
+        message,
+        {
+          error:
+            !response ||
+            response.ok === false,
+          nature:
+            response &&
+            response.natureza
+              ? response.natureza
+              : (
+                  response &&
+                  response.precisaConfirmacao
+                    ? 'confirmacao'
+                    : ''
+                ),
+          tag:
+            response &&
+            response.rotulo
+              ? response.rotulo
+              : (
+                  response &&
+                  response.precisaConfirmacao
+                    ? 'Confirmação'
+                    : ''
+                ),
+          confirmation:
+            !!(
+              response &&
+              response.precisaConfirmacao
+            ),
+          advanced:
+            compactAdvancedPayload(
+              response
+            )
+        }
+      );
+
+      setBusy(
+        false
+      );
+
+      input.focus();
+    }
+
+    function handleFailure(
+      loadingNode,
+      error,
+      originalText
+    ) {
+      removeNode(
+        loadingNode
+      );
+
+      const text =
+        formatBackendError(
+          error
+        );
+
+      const row =
+        addMessage(
+          'assistant',
+          text,
+          {
+            error: true,
+            nature:
+              'atencao',
+            tag:
+              'Erro'
+          }
+        );
+
+      const bubble =
+        row.querySelector(
+          '.message-bubble'
+        );
+
+      if (
+        bubble &&
+        originalText
+      ) {
+        const actions =
+          document.createElement(
+            'div'
+          );
+
+        actions.className =
+          'confirmation-actions';
+
+        const retry =
+          document.createElement(
+            'button'
+          );
+
+        retry.type =
+          'button';
+
+        retry.className =
+          'confirmation-button cancel';
+
+        retry.textContent =
+          'Tentar novamente';
+
+        retry.addEventListener(
+          'click',
+          () =>
+            sendMessage(
+              originalText
+            )
+        );
+
+        actions.appendChild(
+          retry
+        );
+
+        bubble.appendChild(
+          actions
+        );
+      }
+
+      setBusy(
+        false
+      );
+
+      input.focus();
+    }
+
+    function sendMessage(
+      forcedText
+    ) {
+      if (
+        state.busy ||
+        !state.backendReady
+      ) {
+        return;
+      }
+
+      const text =
+        String(
+          forcedText !== undefined
+            ? forcedText
+            : input.value
+        ).trim();
+
+      if (!text) {
+        input.focus();
+        return;
+      }
+
+      disableConfirmationButtons();
+
+      addMessage(
+        'user',
+        text
+      );
+
+      input.value = '';
+      resizeInput();
+
+      const loadingNode =
+        addMessage(
+          'assistant',
+          '',
+          {
+            loading: true,
+            persist: false
+          }
+        );
+
+      setBusy(
+        true
+      );
+
+      const requestId =
+        createRequestId();
+
+      google.script.run
+        .withSuccessHandler(
+          response =>
+            handleResponse(
+              loadingNode,
+              response
+            )
+        )
+        .withFailureHandler(
+          error =>
+            handleFailure(
+              loadingNode,
+              error,
+              text
+            )
+        )
+        .processarMensagemWeb(
+          text,
+          requestId,
+          state.sessionId
+        );
+    }
+
+
+    function urgencyClass(
+      urgency
+    ) {
+      const normalized =
+        String(
+          urgency || ''
+        )
+          .trim()
+          .toLowerCase();
+
+      if (
+        normalized ===
+          'agora'
+      ) {
+        return 'urgency-now';
+      }
+
+      if (
+        normalized ===
+          'esta semana'
+      ) {
+        return 'urgency-week';
+      }
+
+      return 'urgency-watch';
+    }
+
+    function renderProactiveInsights(
+      payload
+    ) {
+      if (
+        !proactiveInsights ||
+        !proactiveInsightsList ||
+        !proactiveInsightsMeta
+      ) {
+        return;
+      }
+
+      proactiveInsightsList
+        .replaceChildren();
+
+      const items =
+        payload &&
+        Array.isArray(
+          payload.top3
+        )
+          ? payload.top3
+          : [];
+
+      if (!items.length) {
+        const empty =
+          document.createElement(
+            'div'
+          );
+
+        empty.className =
+          'proactive-empty';
+
+        empty.textContent =
+          'Nenhuma prioridade financeira foi identificada agora.';
+
+        proactiveInsightsList
+          .appendChild(
+            empty
+          );
+      } else {
+        items.forEach(
+          item => {
+            const card =
+              document.createElement(
+                'article'
+              );
+
+            card.className =
+              'proactive-card';
+
+            const head =
+              document.createElement(
+                'div'
+              );
+
+            head.className =
+              'proactive-card-head';
+
+            const rank =
+              document.createElement(
+                'span'
+              );
+
+            rank.className =
+              'proactive-rank';
+
+            rank.textContent =
+              '#' +
+              String(
+                item.posicao || ''
+              ) +
+              ' · ' +
+              String(
+                item.impacto || ''
+              );
+
+            const urgency =
+              document.createElement(
+                'span'
+              );
+
+            urgency.className =
+              'proactive-urgency ' +
+              urgencyClass(
+                item.urgencia
+              );
+
+            urgency.textContent =
+              String(
+                item.urgencia ||
+                'Acompanhar'
+              );
+
+            head.appendChild(
+              rank
+            );
+
+            head.appendChild(
+              urgency
+            );
+
+            const title =
+              document.createElement(
+                'h3'
+              );
+
+            title.className =
+              'proactive-title';
+
+            title.textContent =
+              String(
+                item.titulo ||
+                'Insight financeiro'
+              );
+
+            const evidence =
+              document.createElement(
+                'p'
+              );
+
+            evidence.className =
+              'proactive-evidence';
+
+            evidence.textContent =
+              String(
+                item.evidencia ||
+                ''
+              );
+
+            const action =
+              document.createElement(
+                'p'
+              );
+
+            action.className =
+              'proactive-action';
+
+            action.textContent =
+              'Ação: ' +
+              String(
+                item.acao ||
+                ''
+              );
+
+            const details =
+              document.createElement(
+                'button'
+              );
+
+            details.type =
+              'button';
+
+            details.className =
+              'proactive-details';
+
+            details.textContent =
+              'Ver detalhes';
+
+            details.addEventListener(
+              'click',
+              () => {
+                if (
+                  item.comando
+                ) {
+                  sendMessage(
+                    item.comando
+                  );
+                }
+              }
+            );
+
+            card.appendChild(
+              head
+            );
+
+            card.appendChild(
+              title
+            );
+
+            card.appendChild(
+              evidence
+            );
+
+            card.appendChild(
+              action
+            );
+
+            card.appendChild(
+              details
+            );
+
+            proactiveInsightsList
+              .appendChild(
+                card
+              );
+          }
+        );
+      }
+
+      proactiveInsightsMeta.textContent =
+        [
+          payload &&
+          payload.statusFinanceiro
+            ? (
+                'Status: ' +
+                payload.statusFinanceiro
+              )
+            : '',
+          payload &&
+          payload.competencia
+            ? payload.competencia
+            : '',
+          payload &&
+          payload.geradoEm
+            ? (
+                'Atualizado ' +
+                payload.geradoEm
+              )
+            : ''
+        ]
+          .filter(Boolean)
+          .join(
+            ' · '
+          );
+
+      proactiveInsights.hidden =
+        false;
+    }
+
+    function loadProactiveInsights() {
+      if (
+        !state.backendReady ||
+        !proactiveInsights
+      ) {
+        return;
+      }
+
+      if (
+        refreshInsightsButton
+      ) {
+        refreshInsightsButton.disabled =
+          true;
+      }
+
+      google.script.run
+        .withSuccessHandler(
+          payload => {
+            renderProactiveInsights(
+              payload
+            );
+
+            if (
+              refreshInsightsButton
+            ) {
+              refreshInsightsButton.disabled =
+                false;
+            }
+          }
+        )
+        .withFailureHandler(
+          () => {
+            if (
+              refreshInsightsButton
+            ) {
+              refreshInsightsButton.disabled =
+                false;
+            }
+          }
+        )
+        .obterInsightsProativosWebV33();
+    }
+
+    function loadBootstrap() {
+      setBackendStatus(
+        'Conectando...',
+        'loading'
+      );
+
+      google.script.run
+        .withSuccessHandler(
+          bootstrap => {
+            const ready =
+              !!(
+                bootstrap &&
+                bootstrap.backend &&
+                bootstrap.backend.pronto
+              );
+
+            state.backendReady =
+              ready;
+
+            setBackendStatus(
+              ready
+                ? 'Backend conectado'
+                : 'Backend pendente',
+              ready
+                ? 'ready'
+                : 'error'
+            );
+
+            setBusy(
+              false
+            );
+
+            if (ready) {
+              loadProactiveInsights();
+              loadDashboardV125();
+            }
+
+            if (!ready) {
+              const detail =
+                bootstrap &&
+                bootstrap.backend &&
+                bootstrap.backend.erro
+                  ? bootstrap.backend.erro
+                  : 'Verifique a configuração do backend na planilha QA.';
+
+              addMessage(
+                'assistant',
+                detail,
+                {
+                  error: true,
+                  nature:
+                    'atencao',
+                  tag:
+                    'Configuração'
+                }
+              );
+            }
+          }
+        )
+        .withFailureHandler(
+          error => {
+            state.backendReady =
+              false;
+
+            setBackendStatus(
+              'Falha no backend',
+              'error'
+            );
+
+            addMessage(
+              'assistant',
+              formatBackendError(
+                error
+              ),
+              {
+                error: true,
+                nature:
+                  'atencao',
+                tag:
+                  'Erro'
+              }
+            );
+
+            setBusy(
+              false
+            );
+          }
+        )
+        .obterBootstrapWebApp();
+    }
+
+
+    // ==============================================================
+    // FINANCE AI LITE v1.2.5-dev — DASHBOARD REDESIGN
+    // ==============================================================
+
+    const dashboardView =
+      document.getElementById(
+        'dashboard-view'
+      );
+
+    const chatView =
+      document.getElementById(
+        'chat-view'
+      );
+
+    const pageTitle =
+      document.getElementById(
+        'page-title'
+      );
+
+    const dashboardLoading =
+      document.getElementById(
+        'dashboard-loading'
+      );
+
+    const dashboardContent =
+      document.getElementById(
+        'dashboard-content'
+      );
+
+    const dashboardRefresh =
+      document.getElementById(
+        'dashboard-refresh'
+      );
+
+    const themeToggle =
+      document.getElementById(
+        'theme-toggle'
+      );
+
+    const dashboardPalette = [
+      '#ff5368',
+      '#ff8b2d',
+      '#f5be2e',
+      '#8d6dff',
+      '#2f8cff',
+      '#20c5b5',
+      '#86a7c8'
+    ];
+
+    function setViewV125(view) {
+      const isChat =
+        view ===
+          'chat';
+
+      dashboardView.hidden =
+        isChat;
+
+      chatView.hidden =
+        !isChat;
+
+      pageTitle.textContent =
+        isChat
+          ? 'Assistente financeiro'
+          : 'Visão financeira';
+
+      document
+        .querySelectorAll(
+          '[data-view]'
+        )
+        .forEach(button => {
+          button.classList.toggle(
+            'active',
+            button.getAttribute(
+              'data-view'
+            ) ===
+              (
+                isChat
+                  ? 'chat'
+                  : 'dashboard'
+              )
+          );
+        });
+
+      if (
+        isChat
+      ) {
+        input.focus();
+      }
+    }
+
+    function formatMoneyCompactV125(value) {
+      return new Intl.NumberFormat(
+        'pt-BR',
+        {
+          style:
+            'currency',
+          currency:
+            'BRL',
+          minimumFractionDigits:
+            2
+        }
+      ).format(
+        Number(
+          value || 0
+        )
+      );
+    }
+
+    function formatVariationV125(
+      value,
+      invert
+    ) {
+      if (
+        value === null ||
+        value === undefined ||
+        !Number.isFinite(
+          Number(
+            value
+          )
+        )
+      ) {
+        return {
+          text:
+            'Sem base comparativa',
+          className:
+            ''
+        };
+      }
+
+      const numeric =
+        Number(
+          value
+        );
+
+      const positive =
+        invert
+          ? numeric <= 0
+          : numeric >= 0;
+
+      const signal =
+        numeric > 0
+          ? '↑ '
+          : numeric < 0
+            ? '↓ '
+            : '';
+
+      return {
+        text:
+          signal +
+          Math.abs(
+            numeric
+          )
+            .toFixed(1)
+            .replace(
+              '.',
+              ','
+            ) +
+          '% vs mês anterior',
+        className:
+          positive
+            ? 'trend-positive'
+            : 'trend-negative'
+      };
+    }
+
+    function setTrendMetaV125(
+      id,
+      data
+    ) {
+      const element =
+        document.getElementById(
+          id
+        );
+
+      element.textContent =
+        data.text;
+
+      element.classList.remove(
+        'trend-positive',
+        'trend-negative'
+      );
+
+      if (
+        data.className
+      ) {
+        element.classList.add(
+          data.className
+        );
+      }
+    }
+
+    function appendEmptyV125(
+      container,
+      text
+    ) {
+      const empty =
+        document.createElement(
+          'div'
+        );
+
+      empty.className =
+        'empty-mini';
+
+      empty.textContent =
+        text;
+
+      container.appendChild(
+        empty
+      );
+    }
+
+    function renderHistoryV125(items) {
+      const container =
+        document.getElementById(
+          'history-chart'
+        );
+
+      container.replaceChildren();
+
+      const rows =
+        Array.isArray(
+          items
+        )
+          ? items
+          : [];
+
+      if (
+        !rows.length
+      ) {
+        appendEmptyV125(
+          container,
+          'Sem histórico para exibir.'
+        );
+        return;
+      }
+
+      const maxRaw =
+        Math.max(
+          1,
+          ...rows.flatMap(item => [
+            Number(
+              item.receitas || 0
+            ),
+            Number(
+              item.despesas || 0
+            )
+          ])
+        );
+
+      function niceCeilV125(
+        value
+      ) {
+        const safe =
+          Math.max(
+            1,
+            Number(
+              value || 1
+            )
+          );
+
+        const power =
+          Math.pow(
+            10,
+            Math.floor(
+              Math.log10(
+                safe
+              )
+            )
+          );
+
+        const normalized =
+          safe /
+          power;
+
+        const step =
+          normalized <= 1
+            ? 1
+            : normalized <= 2
+              ? 2
+              : normalized <= 2.5
+                ? 2.5
+                : normalized <= 5
+                  ? 5
+                  : 10;
+
+        return step *
+          power;
+      }
+
+      const chartMax =
+        niceCeilV125(
+          maxRaw /
+          0.84
+        );
+
+      const shell =
+        document.createElement(
+          'div'
+        );
+
+      shell.className =
+        'history-chart-shell';
+
+      const axis =
+        document.createElement(
+          'div'
+        );
+
+      axis.className =
+        'history-y-axis';
+
+      [
+        1,
+        0.75,
+        0.5,
+        0.25,
+        0
+      ].forEach(
+        factor => {
+          const label =
+            document.createElement(
+              'span'
+            );
+
+          label.textContent =
+            formatMoneyCompactV125(
+              chartMax *
+              factor
+            )
+              .replace(
+                ',00',
+                ''
+              );
+
+          axis.appendChild(
+            label
+          );
+        }
+      );
+
+      const plot =
+        document.createElement(
+          'div'
+        );
+
+      plot.className =
+        'history-plot';
+
+      rows.forEach(item => {
+        const group =
+          document.createElement(
+            'div'
+          );
+
+        group.className =
+          'history-group';
+
+        const bars =
+          document.createElement(
+            'div'
+          );
+
+        bars.className =
+          'history-bars';
+
+        [
+          {
+            value:
+              item.receitas,
+            className:
+              'history-bar history-income',
+            title:
+              'Receitas'
+          },
+          {
+            value:
+              item.despesas,
+            className:
+              'history-bar history-expense',
+            title:
+              'Despesas'
+          }
+        ].forEach(barData => {
+          const value =
+            Number(
+              barData.value ||
+              0
+            );
+
+          const bar =
+            document.createElement(
+              'div'
+            );
+
+          bar.className =
+            barData.className;
+
+          bar.style.height =
+            Math.max(
+              2,
+              (
+                value /
+                chartMax
+              ) *
+                100
+            ) +
+            '%';
+
+          bar.setAttribute(
+            'data-tooltip',
+            barData.title +
+            ' · ' +
+            formatMoneyCompactV125(
+              value
+            )
+          );
+
+          bar.setAttribute(
+            'aria-label',
+            barData.title +
+            ': ' +
+            formatMoneyCompactV125(
+              value
+            )
+          );
+
+          bars.appendChild(
+            bar
+          );
+        });
+
+        const label =
+          document.createElement(
+            'div'
+          );
+
+        label.className =
+          'history-label';
+
+        label.textContent =
+          normalizeMonthLabelV125(
+            item.mes || ''
+          );
+
+        group.appendChild(
+          bars
+        );
+
+        group.appendChild(
+          label
+        );
+
+        plot.appendChild(
+          group
+        );
+      });
+
+      shell.appendChild(
+        axis
+      );
+
+      shell.appendChild(
+        plot
+      );
+
+      container.appendChild(
+        shell
+      );
+    }
+
+    function renderCategoriesV125(
+      categories,
+      total
+    ) {
+      const list =
+        document.getElementById(
+          'category-list'
+        );
+
+      const donut =
+        document.getElementById(
+          'category-donut'
+        );
+
+      list.replaceChildren();
+
+      document.getElementById(
+        'category-total'
+      ).textContent =
+        formatMoneyCompactV125(
+          total
+        );
+
+      const rows =
+        Array.isArray(
+          categories
+        )
+          ? categories
+          : [];
+
+      if (
+        !rows.length ||
+        Number(
+          total || 0
+        ) <=
+          0
+      ) {
+        donut.style.background =
+          'var(--surface-soft)';
+
+        donut.removeAttribute(
+          'title'
+        );
+
+        appendEmptyV125(
+          list,
+          'Sem despesas categorizadas neste mês.'
+        );
+        return;
+      }
+
+      donut.title =
+        'Despesas totais: ' +
+        formatMoneyCompactV125(
+          total
+        );
+
+      let cursor =
+        0;
+
+      const stops =
+        [];
+
+      rows.forEach(
+        (
+          item,
+          index
+        ) => {
+          const percent =
+            Math.max(
+              0,
+              Number(
+                item.valor || 0
+              ) /
+                Number(
+                  total || 1
+                )
+            );
+
+          const start =
+            cursor;
+
+          const end =
+            Math.min(
+              100,
+              cursor +
+                percent *
+                  100
+            );
+
+          const color =
+            dashboardPalette[
+              index %
+              dashboardPalette.length
+            ];
+
+          stops.push(
+            color +
+            ' ' +
+            start +
+            '% ' +
+            end +
+            '%'
+          );
+
+          cursor =
+            end;
+
+          const row =
+            document.createElement(
+              'div'
+            );
+
+          row.className =
+            'category-row';
+
+          row.title =
+            String(
+              item.categoria ||
+              'Outros'
+            ) +
+            ' · ' +
+            formatMoneyCompactV125(
+              item.valor
+            ) +
+            ' · ' +
+            (
+              percent *
+              100
+            )
+              .toFixed(1)
+              .replace(
+                '.',
+                ','
+              ) +
+            '%';
+
+          const dot =
+            document.createElement(
+              'span'
+            );
+
+          dot.className =
+            'category-dot';
+
+          dot.style.background =
+            color;
+
+          const name =
+            document.createElement(
+              'div'
+            );
+
+          name.className =
+            'category-name';
+
+          const strong =
+            document.createElement(
+              'strong'
+            );
+
+          strong.textContent =
+            String(
+              item.categoria ||
+              'Outros'
+            );
+
+          const progress =
+            document.createElement(
+              'span'
+            );
+
+          progress.className =
+            'category-progress';
+
+          const progressFill =
+            document.createElement(
+              'span'
+            );
+
+          progressFill.className =
+            'category-progress-fill';
+
+          progressFill.style.width =
+            Math.max(
+              2,
+              percent *
+              100
+            ) +
+            '%';
+
+          progressFill.style.background =
+            color;
+
+          progress.appendChild(
+            progressFill
+          );
+
+          name.appendChild(
+            strong
+          );
+
+          name.appendChild(
+            progress
+          );
+
+          const pct =
+            document.createElement(
+              'span'
+            );
+
+          pct.className =
+            'category-percent';
+
+          pct.textContent =
+            (
+              percent *
+              100
+            )
+              .toFixed(
+                percent < 0.1
+                  ? 1
+                  : 0
+              )
+              .replace(
+                '.',
+                ','
+              ) +
+            '%';
+
+          const value =
+            document.createElement(
+              'span'
+            );
+
+          value.className =
+            'category-value';
+
+          value.textContent =
+            formatMoneyCompactV125(
+              item.valor
+            );
+
+          row.appendChild(
+            dot
+          );
+
+          row.appendChild(
+            name
+          );
+
+          row.appendChild(
+            pct
+          );
+
+          row.appendChild(
+            value
+          );
+
+          list.appendChild(
+            row
+          );
+        }
+      );
+
+      if (
+        cursor <
+          100
+      ) {
+        stops.push(
+          'var(--surface-soft) ' +
+          cursor +
+          '% 100%'
+        );
+      }
+
+      donut.style.background =
+        'conic-gradient(' +
+        stops.join(
+          ', '
+        ) +
+        ')';
+    }
+
+    function createEntityIconV125(
+      type
+    ) {
+      const ns =
+        'http://www.w3.org/2000/svg';
+
+      const svg =
+        document.createElementNS(
+          ns,
+          'svg'
+        );
+
+      svg.setAttribute(
+        'viewBox',
+        '0 0 24 24'
+      );
+
+      svg.setAttribute(
+        'aria-hidden',
+        'true'
+      );
+
+      function path_(
+        d
+      ) {
+        const path =
+          document.createElementNS(
+            ns,
+            'path'
+          );
+
+        path.setAttribute(
+          'd',
+          d
+        );
+
+        svg.appendChild(
+          path
+        );
+      }
+
+      function rect_(
+        x,
+        y,
+        width,
+        height,
+        rx
+      ) {
+        const rect =
+          document.createElementNS(
+            ns,
+            'rect'
+          );
+
+        rect.setAttribute(
+          'x',
+          x
+        );
+
+        rect.setAttribute(
+          'y',
+          y
+        );
+
+        rect.setAttribute(
+          'width',
+          width
+        );
+
+        rect.setAttribute(
+          'height',
+          height
+        );
+
+        rect.setAttribute(
+          'rx',
+          rx
+        );
+
+        svg.appendChild(
+          rect
+        );
+      }
+
+      if (
+        type ===
+          'account'
+      ) {
+        path_(
+          'M3 10h18'
+        );
+
+        path_(
+          'M5 10V8l7-4 7 4v2'
+        );
+
+        path_(
+          'M6 10v7'
+        );
+
+        path_(
+          'M10 10v7'
+        );
+
+        path_(
+          'M14 10v7'
+        );
+
+        path_(
+          'M18 10v7'
+        );
+
+        path_(
+          'M4 20h16'
+        );
+      } else if (
+        type ===
+          'card'
+      ) {
+        rect_(
+          '3',
+          '5',
+          '18',
+          '14',
+          '2'
+        );
+
+        path_(
+          'M3 10h18'
+        );
+
+        path_(
+          'M7 15h4'
+        );
+      } else if (
+        type ===
+          'subscription'
+      ) {
+        path_(
+          'M20 7v5h-5'
+        );
+
+        path_(
+          'M4 17v-5h5'
+        );
+
+        path_(
+          'M6.1 8A7 7 0 0 1 18.7 6L20 7'
+        );
+
+        path_(
+          'M17.9 16A7 7 0 0 1 5.3 18L4 17'
+        );
+      } else if (
+        type ===
+          'calendar'
+      ) {
+        rect_(
+          '3',
+          '5',
+          '18',
+          '16',
+          '2'
+        );
+
+        path_(
+          'M16 3v4'
+        );
+
+        path_(
+          'M8 3v4'
+        );
+
+        path_(
+          'M3 10h18'
+        );
+
+        path_(
+          'M8 14h2'
+        );
+
+        path_(
+          'M14 14h2'
+        );
+
+        path_(
+          'M8 18h2'
+        );
+      } else if (
+        type ===
+          'plus'
+      ) {
+        path_(
+          'M12 5v14'
+        );
+
+        path_(
+          'M5 12h14'
+        );
+      } else {
+        path_(
+          'M12 5v14'
+        );
+
+        path_(
+          'M5 12h14'
+        );
+      }
+
+      return svg;
+    }
+
+    function appendEntityV125(
+      container,
+      iconType,
+      title,
+      subtitle,
+      value
+    ) {
+      const row =
+        document.createElement(
+          'div'
+        );
+
+      row.className =
+        'entity-row';
+
+      const badgeEl =
+        document.createElement(
+          'span'
+        );
+
+      badgeEl.className =
+        'entity-badge entity-badge-' +
+        String(
+          iconType ||
+          'default'
+        );
+
+      badgeEl.appendChild(
+        createEntityIconV125(
+          iconType
+        )
+      );
+
+      const copy =
+        document.createElement(
+          'div'
+        );
+
+      copy.className =
+        'entity-copy';
+
+      const strong =
+        document.createElement(
+          'strong'
+        );
+
+      strong.textContent =
+        title;
+
+      const small =
+        document.createElement(
+          'small'
+        );
+
+      small.textContent =
+        subtitle;
+
+      const amount =
+        document.createElement(
+          'span'
+        );
+
+      amount.className =
+        'entity-value';
+
+      amount.textContent =
+        value;
+
+      copy.appendChild(
+        strong
+      );
+      copy.appendChild(
+        small
+      );
+
+      row.appendChild(
+        badgeEl
+      );
+      row.appendChild(
+        copy
+      );
+      row.appendChild(
+        amount
+      );
+
+      container.appendChild(
+        row
+      );
+    }
+
+    function renderEntitiesV125(payload) {
+      const accounts =
+        document.getElementById(
+          'accounts-list'
+        );
+
+      const cards =
+        document.getElementById(
+          'cards-list'
+        );
+
+      const subscriptions =
+        document.getElementById(
+          'subscriptions-list'
+        );
+
+      const due =
+        document.getElementById(
+          'due-list'
+        );
+
+      accounts.replaceChildren();
+      cards.replaceChildren();
+      subscriptions.replaceChildren();
+      due.replaceChildren();
+
+      const accountRows =
+        Array.isArray(
+          payload.contas
+        )
+          ? payload.contas.slice(
+              0,
+              4
+            )
+          : [];
+
+      if (
+        !accountRows.length
+      ) {
+        appendEmptyV125(
+          accounts,
+          'Nenhuma conta ativa.'
+        );
+      } else {
+        accountRows.forEach(item =>
+          appendEntityV125(
+            accounts,
+            'account',
+            String(
+              item.nome ||
+              ''
+            ),
+            String(
+              item.tipo ||
+              item.instituicao ||
+              'Conta'
+            ),
+            formatMoneyCompactV125(
+              item.saldo
+            )
+          )
+        );
+      }
+
+      const cardRows =
+        Array.isArray(
+          payload.cartoes
+        )
+          ? payload.cartoes.slice(
+              0,
+              4
+            )
+          : [];
+
+      if (
+        !cardRows.length
+      ) {
+        appendEmptyV125(
+          cards,
+          'Nenhum cartão ativo.'
+        );
+      } else {
+        cardRows.forEach(item => {
+          const days =
+            item.diasAte;
+
+          const subtitle =
+            Number(
+              item.fatura || 0
+            ) >
+              0
+              ? (
+                  days ===
+                    null
+                    ? 'Fatura aberta'
+                    : days ===
+                        0
+                      ? 'Vence hoje'
+                      : days >
+                          0
+                        ? 'Vence em ' +
+                          days +
+                          ' dia' +
+                          (
+                            days ===
+                              1
+                              ? ''
+                              : 's'
+                          )
+                        : 'Vencida'
+                )
+              : 'Sem fatura pendente';
+
+          appendEntityV125(
+            cards,
+            'card',
+            String(
+              item.nome || ''
+            ),
+            subtitle,
+            formatMoneyCompactV125(
+              item.fatura
+            )
+          );
+        });
+      }
+
+      const subscriptionRows =
+        payload.assinaturas &&
+        Array.isArray(
+          payload
+            .assinaturas
+            .itens
+        )
+          ? payload
+              .assinaturas
+              .itens
+              .slice(
+                0,
+                4
+              )
+          : [];
+
+      if (
+        !subscriptionRows.length
+      ) {
+        appendEmptyV125(
+          subscriptions,
+          'Nenhuma assinatura ativa.'
+        );
+      } else {
+        subscriptionRows.forEach(item =>
+          appendEntityV125(
+            subscriptions,
+            'subscription',
+            String(
+              item.servico || ''
+            ),
+            item.dia
+              ? 'Dia ' +
+                item.dia
+              : String(
+                  item.frequencia || ''
+                ),
+            formatMoneyCompactV125(
+              item.mensal
+            )
+          )
+        );
+
+        if (
+          payload.assinaturas.quantidade >
+            4
+        ) {
+          appendEntityV125(
+            subscriptions,
+            'plus',
+            'Mais ' +
+              (
+                payload
+                  .assinaturas
+                  .quantidade -
+                4
+              ) +
+              ' assinaturas',
+            'Total mensal',
+            formatMoneyCompactV125(
+              payload
+                .assinaturas
+                .totalMensal
+            )
+          );
+        }
+      }
+
+      const dueRows =
+        Array.isArray(
+          payload.vencimentos
+        )
+          ? payload.vencimentos.slice(
+              0,
+              5
+            )
+          : [];
+
+      if (
+        !dueRows.length
+      ) {
+        appendEmptyV125(
+          due,
+          'Nenhum vencimento futuro.'
+        );
+      } else {
+        dueRows.forEach(item =>
+          appendEntityV125(
+            due,
+            'calendar',
+            String(
+              item.titulo || ''
+            ),
+            String(
+              item.tipo || ''
+            ),
+            formatMoneyCompactV125(
+              item.valor
+            )
+          )
+        );
+      }
+    }
+
+
+    function classifyInsightToneV125(
+      item,
+      index
+    ) {
+      const base = (
+        String(item?.titulo || '') +
+        ' ' +
+        String(item?.evidencia || '') +
+        ' ' +
+        String(item?.acao || '')
+      ).toLowerCase();
+
+      if (
+        /alerta|aten|risco|ultrapass|acima|atras|concentrad|pression|venc/i.test(
+          base
+        )
+      ) {
+        return {
+          level: 'attention',
+          label: 'Atenção',
+          icon: '!'
+        };
+      }
+
+      if (
+        /oportun|econom|reduzir|melhor|chance|potencial|ganho|cresceu menos|abaixo/i.test(
+          base
+        )
+      ) {
+        return {
+          level: 'opportunity',
+          label: 'Oportunidade',
+          icon: '↗'
+        };
+      }
+
+      return {
+        level:
+          index === 0
+            ? 'attention'
+            : 'info',
+        label:
+          index === 0
+            ? 'Prioritário'
+            : 'Informativo',
+        icon:
+          index === 0
+            ? '!'
+            : 'i'
+      };
+    }
+
+    function getGoalStatusV125(progress) {
+      const pct =
+        Math.max(
+          0,
+          Number(progress || 0)
+        );
+
+      if (
+        pct >= 1
+      ) {
+        return {
+          label: 'Concluída',
+          tone: 'done'
+        };
+      }
+
+      if (
+        pct >= 0.7
+      ) {
+        return {
+          label: 'No ritmo',
+          tone: 'good'
+        };
+      }
+
+      if (
+        pct >= 0.35
+      ) {
+        return {
+          label: 'Em andamento',
+          tone: 'progress'
+        };
+      }
+
+      return {
+        label: 'Acelerar',
+        tone: 'warning'
+      };
+    }
+
+    function getResultToneV125(value) {
+      const amount = Number(value || 0);
+
+      if (
+        amount > 0
+      ) {
+        return {
+          label: 'Superávit',
+          tone: 'positive',
+          helper: 'Receitas acima das despesas'
+        };
+      }
+
+      if (
+        amount < 0
+      ) {
+        return {
+          label: 'Déficit',
+          tone: 'negative',
+          helper: 'Despesas acima das receitas'
+        };
+      }
+
+      return {
+        label: 'Equilíbrio',
+        tone: 'neutral',
+        helper: 'Receitas e despesas no mesmo nível'
+      };
+    }
+
+    function renderInsightsDashboardV125(items) {
+      const container =
+        document.getElementById(
+          'dashboard-insights'
+        );
+
+      container.replaceChildren();
+
+      const rows =
+        Array.isArray(
+          items
+        )
+          ? items.slice(
+              0,
+              4
+            )
+          : [];
+
+      if (
+        !rows.length
+      ) {
+        appendEmptyV125(
+          container,
+          'Nenhum insight prioritário agora.'
+        );
+        return;
+      }
+
+      rows.forEach(
+        (
+          item,
+          index
+        ) => {
+          const tone =
+            classifyInsightToneV125(
+              item,
+              index
+            );
+
+          const row =
+            document.createElement(
+              'article'
+            );
+
+          row.className =
+            'insight-card insight-card-' +
+            tone.level;
+
+          const header =
+            document.createElement(
+              'div'
+            );
+
+          header.className =
+            'insight-card-head';
+
+          const mark =
+            document.createElement(
+              'span'
+            );
+
+          mark.className =
+            'insight-mark insight-mark-' +
+            tone.level;
+
+          mark.textContent =
+            tone.icon;
+
+          const label =
+            document.createElement(
+              'span'
+            );
+
+          label.className =
+            'insight-level insight-level-' +
+            tone.level;
+
+          label.textContent =
+            tone.label;
+
+          header.appendChild(
+            mark
+          );
+          header.appendChild(
+            label
+          );
+
+          const title =
+            document.createElement(
+              'strong'
+            );
+
+          title.textContent =
+            String(
+              item.titulo ||
+                'Insight financeiro'
+            );
+
+          const evidence =
+            document.createElement(
+              'p'
+            );
+
+          evidence.textContent =
+            String(
+              item.evidencia ||
+                'Sem detalhe adicional.'
+            );
+
+          const action =
+            document.createElement(
+              'p'
+            );
+
+          action.className =
+            'insight-action';
+
+          action.textContent =
+            String(
+              item.acao ||
+                'Continue acompanhando para manter a tendência sob controle.'
+            );
+
+          row.appendChild(
+            header
+          );
+          row.appendChild(
+            title
+          );
+          row.appendChild(
+            evidence
+          );
+          row.appendChild(
+            action
+          );
+
+          container.appendChild(
+            row
+          );
+        }
+      );
+    }
+
+    function renderResultChartV125(
+      history,
+      kpis,
+      statusFinanceiro
+    ) {
+      const container =
+        document.getElementById(
+          'result-chart'
+        );
+
+      container.replaceChildren();
+
+      const rows =
+        Array.isArray(
+          history
+        )
+          ? history
+          : [];
+
+      if (
+        !rows.length
+      ) {
+        appendEmptyV125(
+          container,
+          'Sem histórico.'
+        );
+        return;
+      }
+
+      const latest =
+        rows[
+          rows.length - 1
+        ] || {};
+
+      const latestResult =
+        Number(
+          latest.resultado || 0
+        );
+
+      const latestIncome =
+        Number(
+          latest.receitas ||
+            kpis?.receitas ||
+            0
+        );
+
+      const latestExpense =
+        Number(
+          latest.despesas ||
+            kpis?.despesas ||
+            0
+        );
+
+      const avgResult =
+        rows.reduce(
+          (
+            sum,
+            item
+          ) =>
+            sum +
+            Number(
+              item.resultado || 0
+            ),
+          0
+        ) / rows.length;
+
+      const maxAbs =
+        Math.max(
+          1,
+          ...rows.map(item =>
+            Math.abs(
+              Number(
+                item.resultado || 0
+              )
+            )
+          )
+        );
+
+      const tone =
+        getResultToneV125(
+          latestResult
+        );
+
+      const header =
+        document.createElement(
+          'div'
+        );
+
+      header.className =
+        'result-summary';
+
+      const primary =
+        document.createElement(
+          'div'
+        );
+
+      primary.className =
+        'result-summary-card';
+
+      const primaryLabel =
+        document.createElement(
+          'span'
+        );
+
+      primaryLabel.className =
+        'result-summary-label';
+
+      primaryLabel.textContent =
+        'Resultado atual';
+
+      const primaryValue =
+        document.createElement(
+          'strong'
+        );
+
+      primaryValue.className =
+        'result-summary-value';
+
+      primaryValue.textContent =
+        formatMoneyCompactV125(
+          latestResult
+        );
+
+      const primaryHelper =
+        document.createElement(
+          'small'
+        );
+
+      primaryHelper.textContent =
+        tone.helper;
+
+      primary.appendChild(
+        primaryLabel
+      );
+      primary.appendChild(
+        primaryValue
+      );
+      primary.appendChild(
+        primaryHelper
+      );
+
+      const secondary =
+        document.createElement(
+          'div'
+        );
+
+      secondary.className =
+        'result-summary-card result-summary-card-secondary';
+
+      const secondaryLabel =
+        document.createElement(
+          'span'
+        );
+
+      secondaryLabel.className =
+        'result-summary-label';
+
+      secondaryLabel.textContent =
+        'Receitas x despesas';
+
+      const secondaryValue =
+        document.createElement(
+          'strong'
+        );
+
+      secondaryValue.className =
+        'result-summary-duo';
+
+      secondaryValue.innerHTML =
+        '<span>' +
+        formatMoneyCompactV125(
+          latestIncome
+        ) +
+        '</span><span>•</span><span>' +
+        formatMoneyCompactV125(
+          latestExpense
+        ) +
+        '</span>';
+
+      const secondaryHelper =
+        document.createElement(
+          'small'
+        );
+
+      secondaryHelper.textContent =
+        'Média do período: ' +
+        formatMoneyCompactV125(
+          avgResult
+        );
+
+      secondary.appendChild(
+        secondaryLabel
+      );
+      secondary.appendChild(
+        secondaryValue
+      );
+      secondary.appendChild(
+        secondaryHelper
+      );
+
+      header.appendChild(
+        primary
+      );
+      header.appendChild(
+        secondary
+      );
+
+      const chartWrap =
+        document.createElement(
+          'div'
+        );
+
+      chartWrap.className =
+        'result-chart-shell';
+
+      const scale =
+        document.createElement(
+          'div'
+        );
+
+      scale.className =
+        'result-scale';
+
+      [
+        maxAbs,
+        maxAbs * 0.75,
+        maxAbs * 0.5,
+        maxAbs * 0.25,
+        0
+      ].forEach(value => {
+        const tick =
+          document.createElement(
+            'span'
+          );
+
+        tick.textContent =
+          formatMoneyCompactV125(
+            value
+          );
+
+        scale.appendChild(
+          tick
+        );
+      });
+
+      const bars =
+        document.createElement(
+          'div'
+        );
+
+      bars.className =
+        'result-chart-bars';
+
+      rows.forEach(item => {
+        const value =
+          Number(
+            item.resultado || 0
+          );
+
+        const column =
+          document.createElement(
+            'div'
+          );
+
+        column.className =
+          'result-column';
+
+        const track =
+          document.createElement(
+            'div'
+          );
+
+        track.className =
+          'result-column-track';
+
+        const bar =
+          document.createElement(
+            'div'
+          );
+
+        bar.className =
+          'result-column-bar';
+
+        if (
+          value < 0
+        ) {
+          bar.classList.add(
+            'negative'
+          );
+        }
+
+        bar.style.height =
+          Math.max(
+            6,
+            (
+              Math.abs(
+                value
+              ) /
+              maxAbs
+            ) * 100
+          ) + '%';
+
+        bar.title =
+          formatMoneyCompactV125(
+            value
+          );
+
+        const amount =
+          document.createElement(
+            'span'
+          );
+
+        amount.className =
+          'result-column-amount';
+
+        amount.textContent =
+          formatMoneyCompactV125(
+            value
+          );
+
+        const label =
+          document.createElement(
+            'div'
+          );
+
+        label.className =
+          'result-column-label';
+
+        label.textContent =
+          normalizeMonthLabelV125(
+            item.mes || ''
+          );
+
+        track.appendChild(
+          amount
+        );
+        track.appendChild(
+          bar
+        );
+        column.appendChild(
+          track
+        );
+        column.appendChild(
+          label
+        );
+        bars.appendChild(
+          column
+        );
+      });
+
+      chartWrap.appendChild(
+        scale
+      );
+      chartWrap.appendChild(
+        bars
+      );
+
+      container.appendChild(
+        header
+      );
+      container.appendChild(
+        chartWrap
+      );
+
+      const tag =
+        document.getElementById(
+          'financial-status'
+        );
+
+      tag.textContent =
+        String(
+          statusFinanceiro ||
+            tone.label
+        );
+
+      tag.classList.toggle(
+        'panel-tag-positive',
+        tone.tone ===
+          'positive'
+      );
+      tag.classList.toggle(
+        'panel-tag-negative',
+        tone.tone ===
+          'negative'
+      );
+      tag.classList.toggle(
+        'panel-tag-neutral',
+        tone.tone ===
+          'neutral'
+      );
+    }
+
+    function renderGoalsV125(items) {
+      const container =
+        document.getElementById(
+          'goals-list'
+        );
+
+      container.replaceChildren();
+
+      const rows =
+        Array.isArray(
+          items
+        )
+          ? items.slice(
+              0,
+              4
+            )
+          : [];
+
+      if (
+        !rows.length
+      ) {
+        appendEmptyV125(
+          container,
+          'Nenhuma meta ativa.'
+        );
+        return;
+      }
+
+      rows.forEach(item => {
+        const progress =
+          Math.min(
+            1,
+            Math.max(
+              0,
+              Number(
+                item.progresso || 0
+              )
+            )
+          );
+
+        const status =
+          getGoalStatusV125(
+            progress
+          );
+
+        const alvo = Number(
+          item.alvo || 0
+        );
+        const acumulado = Number(
+          item.acumulado || 0
+        );
+        const restante = Math.max(
+          0,
+          alvo - acumulado
+        );
+
+        const card =
+          document.createElement(
+            'article'
+          );
+
+        card.className =
+          'goal-card';
+
+        const top =
+          document.createElement(
+            'div'
+          );
+
+        top.className =
+          'goal-card-top';
+
+        const titleWrap =
+          document.createElement(
+            'div'
+          );
+
+        const name =
+          document.createElement(
+            'strong'
+          );
+
+        name.textContent =
+          String(
+            item.nome ||
+              'Meta'
+          );
+
+        const helper =
+          document.createElement(
+            'small'
+          );
+
+        helper.textContent =
+          'Acumulado ' +
+          formatMoneyCompactV125(
+            acumulado
+          ) +
+          ' de ' +
+          formatMoneyCompactV125(
+            alvo
+          );
+
+        titleWrap.appendChild(
+          name
+        );
+        titleWrap.appendChild(
+          helper
+        );
+
+        const chip =
+          document.createElement(
+            'span'
+          );
+
+        chip.className =
+          'goal-status goal-status-' +
+          status.tone;
+
+        chip.textContent =
+          status.label;
+
+        top.appendChild(
+          titleWrap
+        );
+        top.appendChild(
+          chip
+        );
+
+        const metricRow =
+          document.createElement(
+            'div'
+          );
+
+        metricRow.className =
+          'goal-metrics';
+
+        const pct =
+          document.createElement(
+            'strong'
+          );
+
+        pct.className =
+          'goal-percent';
+
+        pct.textContent =
+          Math.round(
+            progress * 100
+          ) + '%';
+
+        const remaining =
+          document.createElement(
+            'span'
+          );
+
+        remaining.className =
+          'goal-remaining';
+
+        remaining.textContent =
+          'Restam ' +
+          formatMoneyCompactV125(
+            restante
+          );
+
+        metricRow.appendChild(
+          pct
+        );
+        metricRow.appendChild(
+          remaining
+        );
+
+        const track =
+          document.createElement(
+            'div'
+          );
+
+        track.className =
+          'goal-track';
+
+        const fill =
+          document.createElement(
+            'div'
+          );
+
+        fill.className =
+          'goal-fill';
+
+        fill.style.width =
+          progress * 100 +
+          '%';
+
+        track.appendChild(
+          fill
+        );
+
+        const footer =
+          document.createElement(
+            'div'
+          );
+
+        footer.className =
+          'goal-footer';
+
+        const left =
+          document.createElement(
+            'span'
+          );
+
+        left.textContent =
+          'Atual: ' +
+          formatMoneyCompactV125(
+            acumulado
+          );
+
+        const right =
+          document.createElement(
+            'span'
+          );
+
+        right.textContent =
+          'Alvo: ' +
+          formatMoneyCompactV125(
+            alvo
+          );
+
+        footer.appendChild(
+          left
+        );
+        footer.appendChild(
+          right
+        );
+
+        card.appendChild(
+          top
+        );
+        card.appendChild(
+          metricRow
+        );
+        card.appendChild(
+          track
+        );
+        card.appendChild(
+          footer
+        );
+
+        container.appendChild(
+          card
+        );
+      });
+    }
+
+    function renderDashboardV125(payload) {
+      if (
+        !payload ||
+        payload.ok !==
+          true
+      ) {
+        dashboardLoading.textContent =
+          'Não foi possível carregar o dashboard.';
+        return;
+      }
+
+      const kpis =
+        payload.kpis ||
+        {};
+
+      document.getElementById(
+        'dashboard-period'
+      ).textContent =
+        payload.competencia &&
+        payload.competencia.rotulo
+          ? (
+              'Resumo de ' +
+              payload.competencia.rotulo
+            )
+          : 'Resumo financeiro atual';
+
+      document.getElementById(
+        'kpi-balance'
+      ).textContent =
+        formatMoneyCompactV125(
+          kpis.saldoTotal
+        );
+
+      document.getElementById(
+        'kpi-income'
+      ).textContent =
+        formatMoneyCompactV125(
+          kpis.receitas
+        );
+
+      document.getElementById(
+        'kpi-expense'
+      ).textContent =
+        formatMoneyCompactV125(
+          kpis.despesas
+        );
+
+      document.getElementById(
+        'kpi-invoice'
+      ).textContent =
+        formatMoneyCompactV125(
+          kpis.proximaFatura
+        );
+
+      document.getElementById(
+        'kpi-savings'
+      ).textContent =
+        new Intl.NumberFormat(
+          'pt-BR',
+          {
+            style:
+              'percent',
+            minimumFractionDigits:
+              1,
+            maximumFractionDigits:
+              1
+          }
+        ).format(
+          Number(
+            kpis.taxaPoupanca || 0
+          )
+        );
+
+      setTrendMetaV125(
+        'kpi-income-meta',
+        formatVariationV125(
+          kpis.variacaoReceitas,
+          false
+        )
+      );
+
+      setTrendMetaV125(
+        'kpi-expense-meta',
+        formatVariationV125(
+          kpis.variacaoDespesas,
+          true
+        )
+      );
+
+      const savingsMeta =
+        document.getElementById(
+          'kpi-savings-meta'
+        );
+
+      const pp =
+        Number(
+          kpis.variacaoTaxaPoupancaPp || 0
+        );
+
+      savingsMeta.textContent =
+        (
+          pp >= 0
+            ? '↑ '
+            : '↓ '
+        ) +
+        Math.abs(
+          pp
+        )
+          .toFixed(1)
+          .replace(
+            '.',
+            ','
+          ) +
+        ' p.p. vs mês anterior';
+
+      savingsMeta.classList.toggle(
+        'trend-positive',
+        pp >= 0
+      );
+
+      savingsMeta.classList.toggle(
+        'trend-negative',
+        pp < 0
+      );
+
+      const invoiceMeta =
+        document.getElementById(
+          'kpi-invoice-meta'
+        );
+
+      if (
+        Number(
+          kpis.proximaFatura || 0
+        ) >
+          0
+      ) {
+        const days =
+          kpis.proximaFaturaDias;
+
+        invoiceMeta.textContent =
+          (
+            kpis.proximaFaturaCartao
+              ? kpis.proximaFaturaCartao +
+                ' · '
+              : ''
+          ) +
+          (
+            days === null
+              ? 'Fatura aberta'
+              : days === 0
+                ? 'Vence hoje'
+                : days > 0
+                  ? 'Vence em ' +
+                    days +
+                    ' dia' +
+                    (
+                      days === 1
+                        ? ''
+                        : 's'
+                    )
+                  : 'Vencida'
+          );
+      } else {
+        invoiceMeta.textContent =
+          'Nenhuma fatura futura com saldo.';
+      }
+
+      renderHistoryV125(
+        payload.historico
+      );
+
+      renderCategoriesV125(
+        payload.categorias,
+        kpis.despesas
+      );
+
+      renderEntitiesV125(
+        payload
+      );
+
+      renderInsightsDashboardV125(
+        payload.insights
+      );
+
+      renderResultChartV125(
+        payload.historico,
+        kpis,
+        payload.statusFinanceiro
+      );
+
+      renderGoalsV125(
+        payload.metas
+      );
+
+      document.getElementById(
+        'dashboard-updated'
+      ).textContent =
+        'Atualizado em ' +
+        String(
+          payload.geradoEm || ''
+        );
+
+      dashboardLoading.hidden =
+        true;
+
+      dashboardContent.hidden =
+        false;
+    }
+
+    function loadDashboardV125() {
+      if (
+        !state.backendReady
+      ) {
+        return;
+      }
+
+      dashboardLoading.hidden =
+        false;
+
+      dashboardLoading.textContent =
+        'Carregando seu panorama financeiro...';
+
+      dashboardContent.hidden =
+        true;
+
+      dashboardRefresh.disabled =
+        true;
+
+      google.script.run
+        .withSuccessHandler(payload => {
+          dashboardRefresh.disabled =
+            false;
+
+          renderDashboardV125(
+            payload
+          );
+        })
+        .withFailureHandler(error => {
+          dashboardRefresh.disabled =
+            false;
+
+          dashboardLoading.textContent =
+            'Falha ao carregar o dashboard: ' +
+            formatBackendError(
+              error
+            );
+        })
+        .obterDashboardWebV125();
+    }
+
+    document
+      .querySelectorAll(
+        '[data-view]'
+      )
+      .forEach(button => {
+        button.addEventListener(
+          'click',
+          () => {
+            setViewV125(
+              button.getAttribute(
+                'data-view'
+              )
+            );
+          }
+        );
+      });
+
+    document
+      .querySelectorAll(
+        '.side-anchor'
+      )
+      .forEach(button => {
+        button.addEventListener(
+          'click',
+          () => {
+            setViewV125(
+              'dashboard'
+            );
+
+            const target =
+              document.getElementById(
+                button.getAttribute(
+                  'data-dashboard-target'
+                )
+              );
+
+            if (
+              target
+            ) {
+              setTimeout(
+                () =>
+                  target.scrollIntoView({
+                    behavior:
+                      'smooth',
+                    block:
+                      'center'
+                  }),
+                50
+              );
+            }
+          }
+        );
+      });
+
+    document
+      .querySelectorAll(
+        '.panel-link[data-command]'
+      )
+      .forEach(button => {
+        button.addEventListener(
+          'click',
+          () => {
+            setViewV125(
+              'chat'
+            );
+
+            sendMessage(
+              button.getAttribute(
+                'data-command'
+              )
+            );
+          }
+        );
+      });
+
+    dashboardRefresh.addEventListener(
+      'click',
+      loadDashboardV125
+    );
+
+    themeToggle.addEventListener(
+      'click',
+      () => {
+        document.body
+          .classList.toggle(
+            'light-theme'
+          );
+
+        try {
+          window.localStorage.setItem(
+            'financeAiLiteThemeV125',
+            document.body
+              .classList
+              .contains(
+                'light-theme'
+              )
+              ? 'light'
+              : 'dark'
+          );
+        } catch (e) {
+          // Sem impacto funcional.
+        }
+      }
+    );
+
+    try {
+      if (
+        window.localStorage.getItem(
+          'financeAiLiteThemeV125'
+        ) ===
+          'light'
+      ) {
+        document.body
+          .classList.add(
+            'light-theme'
+          );
+      }
+    } catch (e) {
+      // Mantém tema escuro.
+    }
+
+
+    form.addEventListener(
+      'submit',
+      event => {
+        event.preventDefault();
+        sendMessage();
+      }
+    );
+
+    input.addEventListener(
+      'input',
+      resizeInput
+    );
+
+    input.addEventListener(
+      'keydown',
+      event => {
+        if (
+          event.key ===
+            'Enter' &&
+          !event.shiftKey
+        ) {
+          event.preventDefault();
+          sendMessage();
+        }
+      }
+    );
+
+    document
+      .querySelectorAll(
+        '.example-chip'
+      )
+      .forEach(
+        button => {
+          button.addEventListener(
+            'click',
+            () => {
+              const example =
+                button.getAttribute(
+                  'data-example'
+                );
+
+              input.value =
+                example || '';
+
+              resizeInput();
+              input.focus();
+            }
+          );
+        }
+      );
+
+    document
+      .querySelectorAll(
+        '.quick-action, .advanced-shortcut'
+      )
+      .forEach(
+        button => {
+          button.addEventListener(
+            'click',
+            () => {
+              const command =
+                button.getAttribute(
+                  'data-command'
+                );
+
+              if (command) {
+                sendMessage(
+                  command
+                );
+              }
+            }
+          );
+        }
+      );
+
+    if (
+      refreshInsightsButton
+    ) {
+      refreshInsightsButton.addEventListener(
+        'click',
+        loadProactiveInsights
+      );
+    }
+
+    clearChatButton.addEventListener(
+      'click',
+      () => {
+        const confirmClear =
+          window.confirm(
+            'Limpar o histórico deste navegador?'
+          );
+
+        if (confirmClear) {
+          clearHistory();
+        }
+      }
+    );
+
+    state.sessionId =
+      getSessionId();
+
+    loadHistory();
+    restoreHistory();
+    resizeInput();
+    setBusy(
+      false
+    );
+    loadBootstrap();
+  })();
+</script>

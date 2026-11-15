@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <base target="_top">
+    <meta charset="UTF-8">
+    <meta name="theme-color" content="#071522">
+    <?!= include_('Styles'); ?>
+  </head>
+
+  <body>
+    <div id="finance-ai-root" class="app-shell app-shell-v125">
+      <aside class="side-nav">
+        <div class="side-brand">
+          <div class="side-brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <strong>Finance AI Lite</strong>
+            <small>Personal Finance + AI</small>
+          </div>
+        </div>
+
+        <nav class="side-menu" aria-label="Navegação principal">
+          <button class="side-link active" type="button" data-view="dashboard">
+            <span class="side-icon">⌂</span><span>Dashboard</span>
+          </button>
+          <button class="side-link" type="button" data-view="chat">
+            <span class="side-icon">◌</span><span>Conversar</span>
+          </button>
+          <button class="side-link side-anchor" type="button" data-dashboard-target="accounts-panel">
+            <span class="side-icon">▤</span><span>Contas</span>
+          </button>
+          <button class="side-link side-anchor" type="button" data-dashboard-target="cards-panel">
+            <span class="side-icon">▭</span><span>Cartões</span>
+          </button>
+          <button class="side-link side-anchor" type="button" data-dashboard-target="subscriptions-panel">
+            <span class="side-icon">◉</span><span>Assinaturas</span>
+          </button>
+          <button class="side-link side-anchor" type="button" data-dashboard-target="goals-panel">
+            <span class="side-icon">◎</span><span>Metas</span>
+          </button>
+        </nav>
+
+        <div class="side-quote">“Consistência hoje, liberdade amanhã.”</div>
+      </aside>
+
+      <div class="main-shell">
+        <header class="global-topbar">
+          <div>
+            <span class="page-eyebrow">Finance AI Lite</span>
+            <h1 id="page-title">Visão financeira</h1>
+          </div>
+
+          <div class="global-actions">
+            <div id="backend-status" class="status-badge status-loading" aria-live="polite">
+              Conectando...
+            </div>
+            <button id="theme-toggle" class="icon-button" type="button" title="Alternar tema">◐</button>
+          </div>
+        </header>
+
+        <main class="view-stage">
+          <section id="dashboard-view" class="app-view dashboard-view" aria-label="Dashboard financeiro">
+            <div class="dashboard-hero">
+              <div>
+                <h2>Seu dinheiro, em uma visão.</h2>
+                <p id="dashboard-period">Carregando competência...</p>
+              </div>
+              <button id="dashboard-refresh" class="dashboard-refresh" type="button">Atualizar</button>
+            </div>
+
+            <div id="dashboard-loading" class="dashboard-loading">
+              <span class="loading-dot"></span>
+              Carregando seu panorama financeiro...
+            </div>
+
+            <div id="dashboard-content" class="dashboard-content" hidden>
+              <section class="kpi-grid" aria-label="Indicadores principais">
+                <article class="kpi-card kpi-blue">
+                  <div class="kpi-head"><span>Saldo total</span><span class="kpi-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                        <path d="M16 10h5v4h-5a2 2 0 0 1 0-4z"></path>
+                        <path d="M7 9h5"></path>
+                      </svg>
+                    </span></div>
+                  <strong id="kpi-balance">R$ 0,00</strong>
+                  <span id="kpi-balance-meta" class="kpi-meta">Saldo calculado das contas</span>
+                </article>
+
+                <article class="kpi-card kpi-green">
+                  <div class="kpi-head"><span>Receitas do mês</span><span class="kpi-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M7 17 17 7"></path>
+                        <path d="M8 7h9v9"></path>
+                      </svg>
+                    </span></div>
+                  <strong id="kpi-income">R$ 0,00</strong>
+                  <span id="kpi-income-meta" class="kpi-meta">Sem comparação</span>
+                </article>
+
+                <article class="kpi-card kpi-red">
+                  <div class="kpi-head"><span>Despesas do mês</span><span class="kpi-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="m7 7 10 10"></path>
+                        <path d="M17 8v9H8"></path>
+                      </svg>
+                    </span></div>
+                  <strong id="kpi-expense">R$ 0,00</strong>
+                  <span id="kpi-expense-meta" class="kpi-meta">Sem comparação</span>
+                </article>
+
+                <article class="kpi-card kpi-purple">
+                  <div class="kpi-head"><span>Próxima fatura</span><span class="kpi-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                        <path d="M3 10h18"></path>
+                        <path d="M7 15h3"></path>
+                      </svg>
+                    </span></div>
+                  <strong id="kpi-invoice">R$ 0,00</strong>
+                  <span id="kpi-invoice-meta" class="kpi-meta">Nenhuma fatura futura</span>
+                </article>
+
+                <article class="kpi-card kpi-gold">
+                  <div class="kpi-head"><span>Taxa de poupança</span><span class="kpi-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M5 19V10"></path>
+                        <path d="M12 19V5"></path>
+                        <path d="M19 19v-7"></path>
+                        <path d="M3 19h18"></path>
+                      </svg>
+                    </span></div>
+                  <strong id="kpi-savings">0%</strong>
+                  <span id="kpi-savings-meta" class="kpi-meta">Resultado / receitas</span>
+                </article>
+              </section>
+
+              <section class="dashboard-grid dashboard-grid-primary">
+                <article class="dashboard-card chart-card">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">Tendência</span><h3>Receitas x despesas</h3></div>
+                    <span class="panel-tag">Últimos 6 meses</span>
+                  </div>
+                  <div class="chart-legend">
+                    <span class="legend-income">Receitas</span>
+                    <span class="legend-expense">Despesas</span>
+                  </div>
+                  <div id="history-chart" class="history-chart"></div>
+                </article>
+
+                <article class="dashboard-card category-card">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">Distribuição</span><h3>Despesas por categoria</h3></div>
+                    <span class="panel-tag">Este mês</span>
+                  </div>
+                  <div class="category-layout">
+                    <div id="category-donut" class="category-donut">
+                      <div class="donut-center">
+                        <strong id="category-total">R$ 0,00</strong>
+                        <span>Total</span>
+                      </div>
+                    </div>
+                    <div id="category-list" class="category-list"></div>
+                  </div>
+                </article>
+              </section>
+
+              <section class="dashboard-grid dashboard-grid-quad">
+                <article id="accounts-panel" class="dashboard-card compact-panel">
+                  <div class="panel-head">
+                    <h3>Principais contas</h3>
+                    <button type="button" class="panel-link" data-command="Quais contas tenho ativas?">Ver todas</button>
+                  </div>
+                  <div id="accounts-list" class="entity-list"></div>
+                </article>
+
+                <article id="cards-panel" class="dashboard-card compact-panel">
+                  <div class="panel-head">
+                    <h3>Cartões de crédito</h3>
+                    <button type="button" class="panel-link" data-command="Como estão minhas faturas?">Ver detalhes</button>
+                  </div>
+                  <div id="cards-list" class="entity-list"></div>
+                </article>
+
+                <article id="subscriptions-panel" class="dashboard-card compact-panel">
+                  <div class="panel-head">
+                    <h3>Assinaturas</h3>
+                    <button type="button" class="panel-link" data-command="Quais assinaturas estão ativas?">Ver todas</button>
+                  </div>
+                  <div id="subscriptions-list" class="entity-list"></div>
+                </article>
+
+                <article class="dashboard-card compact-panel">
+                  <div class="panel-head">
+                    <h3>Próximos vencimentos</h3>
+                    <span class="panel-tag">Agenda</span>
+                  </div>
+                  <div id="due-list" class="entity-list"></div>
+                </article>
+              </section>
+
+              <section class="dashboard-grid dashboard-grid-bottom">
+                <article class="dashboard-card insights-panel">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">Inteligência</span><h3>Insights da sua vida financeira</h3></div>
+                    <button type="button" class="panel-link" data-command="Qual é meu maior alerta financeiro agora?">Ver detalhes</button>
+                  </div>
+                  <div id="dashboard-insights" class="dashboard-insights"></div>
+                </article>
+
+                <article class="dashboard-card balance-panel">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">Evolução</span><h3>Resultado mensal</h3></div>
+                    <span id="financial-status" class="panel-tag">—</span>
+                  </div>
+                  <div id="result-chart" class="result-chart"></div>
+                </article>
+
+                <article id="goals-panel" class="dashboard-card goals-panel">
+                  <div class="panel-head">
+                    <h3>Metas</h3>
+                    <button type="button" class="panel-link" data-command="Como estão minhas metas?">Ver todas</button>
+                  </div>
+                  <div id="goals-list" class="goals-list"></div>
+                </article>
+              </section>
+
+              <div id="dashboard-updated" class="dashboard-updated"></div>
+            </div>
+          </section>
+
+          <section id="chat-view" class="app-view chat-view" hidden>
+            <div class="chat-toolbar">
+              <div><span class="panel-kicker">Assistente</span><h2>Converse com suas finanças</h2></div>
+              <button id="clear-chat" class="clear-chat" type="button">Limpar conversa</button>
+            </div>
+
+            <nav class="quick-actions" aria-label="Atalhos financeiros">
+              <button type="button" class="quick-action" data-command="Como estão minhas finanças este mês?">Resumo</button>
+              <button type="button" class="quick-action" data-command="Qual é meu maior alerta financeiro agora?">Insights</button>
+              <button type="button" class="quick-action" data-command="Como estão minhas faturas?">Faturas</button>
+              <button type="button" class="quick-action" data-command="Liste minhas assinaturas ativas">Assinaturas</button>
+              <button type="button" class="quick-action" data-command="Como estão minhas metas?">Metas</button>
+              <button type="button" class="quick-action" data-command="Me dê o forecast dos próximos 3 meses">Forecast</button>
+            </nav>
+
+            <details id="advanced-search-shortcuts" class="advanced-search-shortcuts">
+              <summary>
+                <span class="advanced-shortcuts-title">Busca avançada</span>
+                <span class="advanced-shortcuts-subtitle">Filtros, rankings e comparações</span>
+              </summary>
+              <div class="advanced-shortcuts-grid">
+                <button type="button" class="advanced-shortcut" data-command="Mostre minhas despesas acima de R$ 200 neste mês"><strong>Filtrar despesas</strong><span>Por período e valor</span></button>
+                <button type="button" class="advanced-shortcut" data-command="Quais foram meus 5 maiores gastos deste mês?"><strong>Maiores gastos</strong><span>Top 5 do mês</span></button>
+                <button type="button" class="advanced-shortcut" data-command="Quais categorias tiveram mais despesas neste mês?"><strong>Ranking</strong><span>Gastos por categoria</span></button>
+                <button type="button" class="advanced-shortcut" data-command="Compare minhas despesas deste mês com o mês passado"><strong>Comparar meses</strong><span>Atual x anterior</span></button>
+                <button type="button" class="advanced-shortcut" data-command="Qual categoria mais cresceu entre o mês passado e este mês?"><strong>Crescimento</strong><span>Categorias em alta</span></button>
+              </div>
+            </details>
+
+            <section id="proactive-insights" class="proactive-insights" aria-label="Prioridades financeiras" hidden>
+              <div class="proactive-head">
+                <div><span class="proactive-eyebrow">Agora</span><h2>Prioridades financeiras</h2></div>
+                <button id="refresh-insights" class="refresh-insights" type="button">Atualizar</button>
+              </div>
+              <div id="proactive-insights-list" class="proactive-insights-list"></div>
+              <div id="proactive-insights-meta" class="proactive-insights-meta"></div>
+            </section>
+
+            <main id="chat" class="chat" aria-live="polite">
+              <div id="welcome-message" class="message-row assistant">
+                <div class="message-bubble">
+                  <div class="message-head"><span class="message-label">Finance AI</span></div>
+                  <div class="message-text">Olá. Envie uma movimentação ou faça uma pergunta sobre suas finanças.</div>
+                </div>
+              </div>
+
+              <div id="examples" class="examples">
+                <span>Exemplos:</span>
+                <button type="button" class="example-chip" data-example="Gastei 35 reais no Uber pelo Pix da conta Santander">Registrar despesa</button>
+                <button type="button" class="example-chip" data-example="Recebi 1000 reais na conta Santander">Registrar receita</button>
+                <button type="button" class="example-chip" data-example="Transferi 100 reais do Santander para o Nubank">Transferência</button>
+              </div>
+            </main>
+
+            <footer class="composer-shell">
+              <form id="message-form" class="composer">
+                <label for="message-input" class="sr-only">Mensagem</label>
+                <textarea id="message-input" rows="1" maxlength="4000" placeholder="Ex.: Mostre meus maiores gastos deste mês" autocomplete="off"></textarea>
+                <button id="send-button" class="send-button" type="submit">Enviar</button>
+              </form>
+              <div class="composer-meta">
+                <span>Enter envia · Shift+Enter quebra linha</span>
+                <span>v<?= appVersion ?></span>
+              </div>
+            </footer>
+          </section>
+        </main>
+
+        <nav class="mobile-nav" aria-label="Navegação mobile">
+          <button class="mobile-nav-button active" type="button" data-view="dashboard">Dashboard</button>
+          <button class="mobile-nav-button" type="button" data-view="chat">Conversar</button>
+        </nav>
+      </div>
+    </div>
+
+    <?!= include_('Scripts'); ?>
+  </body>
+</html>
