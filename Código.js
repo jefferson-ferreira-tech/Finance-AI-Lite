@@ -65,6 +65,7 @@ function onOpen() {
     .addItem('Configurar planilha', 'configurarPlanilha')
     .addItem('Instalar melhorias v1.2.6', 'instalarMelhoriasV126')
     .addItem('Instalar melhorias v1.2.7', 'instalarMelhoriasV127')
+    .addItem('Reclassificar Outros (aplicar)', 'reclassificarOutrosV127Menu')
     .addItem('Atualizar resumos financeiros', 'atualizarResumoFinanceiro')
     .addItem('Atualizar Dashboard v2', 'atualizarDashboardV2')
     .addItem('Dashboard: mes anterior', 'dashboardMesAnteriorV23')
@@ -14575,6 +14576,16 @@ function processarLancamento(
         contextMovV121C
       );
     }
+  }
+
+  // v1.2.7: Gestao e aprendizado de categorias/regras pelo chat (deterministico).
+  const comandoCategoriaV127 =
+    interpretarComandoCategoriaChatV127_(texto);
+
+  if (comandoCategoriaV127) {
+    return executarComandoCategoriaChatV127_(
+      comandoCategoriaV127
+    );
   }
 
   // Consultas canonicas de Insights nao precisam atravessar o
@@ -37395,19 +37406,29 @@ function executarEdicaoTransacaoPendente_(
         acao.registroId
     });
 
+  const transacaoFinalEditada =
+    depoisFinal.status ===
+      'encontrada'
+      ? snapshotTransacaoV12_(
+          depoisFinal
+            .transacao
+        )
+      : acao.depois;
+
+  const dicaRegraV127 =
+    sugerirRegraAposEdicaoCategoriaV127_(
+      acao.antes,
+      transacaoFinalEditada,
+      getFinanceContext_()
+    );
+
   return {
     ok: true,
     mensagem:
       'Transacao alterada com sucesso.' +
-      avisoResumo,
-    transacao:
-      depoisFinal.status ===
-        'encontrada'
-        ? snapshotTransacaoV12_(
-            depoisFinal
-              .transacao
-          )
-        : acao.depois,
+      avisoResumo +
+      (dicaRegraV127 ? ' ' + dicaRegraV127 : ''),
+    transacao: transacaoFinalEditada,
     auditoriaId:
       auditoria
         ? auditoria.id
@@ -63067,6 +63088,381 @@ function instalarMelhoriasV127() {
   }
 }
 
+
+// ===================================================================
+// v1.2.7 — GESTAO E APRENDIZADO DE CATEGORIAS PELO CHAT
+// ===================================================================
+
+const FINANCE_AI_LAST_RULE_CACHE_KEY_ = 'FINANCE_AI_V127_LAST_RULE_SUGGESTION';
+
+function extrairTermoAprendizadoV127_(tx) {
+  const fav = String((tx && tx.favorecido) || '').trim();
+  if (fav && normalizarTexto_(fav).length >= 3) {
+    return fav;
+  }
+  let desc = String((tx && tx.descricao) || '').trim();
+  desc = desc.replace(/^Pagamento\s+para\s+/i, '').trim();
+  if (desc && normalizarTexto_(desc).length >= 3) {
+    return desc;
+  }
+  return '';
+}
+
+function sugerirRegraAposEdicaoCategoriaV127_(antes, depois, context) {
+  const catAntes = normalizarTexto_(antes && antes.categoria);
+  const catDepois = String((depois && depois.categoria) || '').trim();
+  if (!catDepois || catAntes === normalizarTexto_(catDepois)) {
+    return '';
+  }
+
+  const termo = extrairTermoAprendizadoV127_(depois);
+  if (!termo) return '';
+
+  const termoNorm = normalizarTexto_(termo);
+  const regras = (context && Array.isArray(context.categoryRules)) ? context.categoryRules : [];
+  const jaTemRegra = regras.some(r => normalizarTexto_(r.textoContem) === termoNorm);
+  if (jaTemRegra) return '';
+
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+      CacheService.getScriptCache().put(
+        FINANCE_AI_LAST_RULE_CACHE_KEY_,
+        JSON.stringify({ termo: termo, categoria: catDepois }),
+        600
+      );
+    }
+  } catch (e) {}
+
+  return 'Dica: quer fixar "' + termo + '" em "' + catDepois + '" para as proximas? Responda "fixar regra" ou "cria regra ' + termo + ' -> ' + catDepois + '".';
+}
+
+function interpretarComandoCategoriaChatV127_(texto) {
+  const raw = String(texto || '').trim();
+  const t = normalizarTexto_(raw);
+  if (!t) return null;
+
+  // Confirmacao rapida da ultima sugestao de regra pos-edicao
+  if (/^(?:sim[,!]?\s*)?(?:fixar|cria|criar|salvar|salva)\s+(?:essa\s+)?regra\.?$/i.test(t)) {
+    return { acao: 'ConfirmarSugestaoRegra' };
+  }
+
+  // Listar categorias
+  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?categorias|listar?\s+categorias|minhas\s+categorias|ver\s+categorias)\??$/i.test(t)) {
+    return { acao: 'ListarCategorias' };
+  }
+
+  // Listar regras
+  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?regras(?:\s+de\s+categorias?)?|listar?\s+regras(?:\s+de\s+categorias?)?|ver\s+regras)\??$/i.test(t)) {
+    return { acao: 'ListarRegras' };
+  }
+
+  // Simular ou aplicar reclassificacao de Outros
+  if (/^(?:simular\s+reclassificacao|prever\s+reclassificacao|quais\s+outros\s+podem\s+ser\s+reclassificados)\??$/i.test(t)) {
+    return { acao: 'ReclassificarOutros', aplicar: false };
+  }
+  if (/^(?:reclassificar\s+outros(?:\s+agora)?|aplicar\s+reclassificacao)\.?$/i.test(t)) {
+    return { acao: 'ReclassificarOutros', aplicar: true };
+  }
+
+  // Criar categoria: "criar categoria Despesa Academia" ou "nova categoria Academia"
+  const matchNovaCat = raw.match(/^(?:criar|adicionar|nova)\s+categoria\s+(?:(receita|despesa|transferencia)\s+)?(.+?)$/i);
+  if (matchNovaCat) {
+    const tipoRaw = normalizarTexto_(matchNovaCat[1] || 'despesa');
+    const tipo = tipoRaw === 'receita' ? 'Receita' : (tipoRaw === 'transferencia' ? 'Transferencia' : 'Despesa');
+    const nome = matchNovaCat[2].replace(/[.!?]+$/, '').trim();
+    if (nome) {
+      return { acao: 'CriarCategoria', tipo: tipo, nome: nome };
+    }
+  }
+
+  // Desativar categoria ou regra
+  const matchDesativarCat = raw.match(/^(?:desativar|inativar)\s+categoria\s+(.+?)$/i);
+  if (matchDesativarCat) {
+    return { acao: 'DesativarCategoria', nome: matchDesativarCat[1].replace(/[.!?]+$/, '').trim() };
+  }
+
+  const matchDesativarRegra = raw.match(/^(?:desativar|inativar|remover)\s+regra\s+(.+?)$/i);
+  if (matchDesativarRegra) {
+    return { acao: 'DesativarRegra', termo: matchDesativarRegra[1].replace(/[.!?]+$/, '').trim() };
+  }
+
+  // Criar regra: "cria regra assai -> Mercado", "regra: cobasi = Pets", "sempre categorizar uber como Transporte"
+  const matchRegraSeta = raw.match(/^(?:cria|criar|adiciona|adicionar|nova)?\s*regra\s*[:=]?\s*(.+?)\s*(?:->|=>|=|\bpara\b|\bcomo\b)\s*(.+?)$/i);
+  if (matchRegraSeta) {
+    const termo = matchRegraSeta[1].replace(/^["']|["']$/g, '').trim();
+    const categoria = matchRegraSeta[2].replace(/[.!?]+$/, '').replace(/^["']|["']$/g, '').trim();
+    if (termo && categoria) {
+      return { acao: 'CriarRegra', termo: termo, categoria: categoria, prioridade: 100 };
+    }
+  }
+
+  const matchSempre = raw.match(/^sempre\s+(?:categorizar|classificar|colocar)\s+(.+?)\s+(?:como|em|na\s+categoria)\s+(.+?)$/i);
+  if (matchSempre) {
+    const termo = matchSempre[1].replace(/^["']|["']$/g, '').trim();
+    const categoria = matchSempre[2].replace(/[.!?]+$/, '').replace(/^["']|["']$/g, '').trim();
+    if (termo && categoria) {
+      return { acao: 'CriarRegra', termo: termo, categoria: categoria, prioridade: 100 };
+    }
+  }
+
+  return null;
+}
+
+function executarComandoCategoriaChatV127_(cmd) {
+  const context = getFinanceContext_();
+
+  if (cmd.acao === 'ConfirmarSugestaoRegra') {
+    let sugestao = null;
+    try {
+      const raw = CacheService.getScriptCache().get(FINANCE_AI_LAST_RULE_CACHE_KEY_);
+      if (raw) sugestao = JSON.parse(raw);
+    } catch (e) {}
+    if (!sugestao || !sugestao.termo || !sugestao.categoria) {
+      return {
+        ok: false,
+        precisaRevisao: true,
+        mensagem: 'Nao encontrei uma sugestao de regra recente. Use: cria regra <termo> -> <categoria>.'
+      };
+    }
+    return criarOuAtualizarRegraCategoriaV127_(sugestao.termo, sugestao.categoria, 100, context);
+  }
+
+  if (cmd.acao === 'ListarCategorias') {
+    const byType = context.categoriesByType || { receita: [], despesa: [], transferencia: [] };
+    const partes = [];
+    if (byType.despesa.length) partes.push('Despesas (' + byType.despesa.length + '): ' + byType.despesa.join(', '));
+    if (byType.receita.length) partes.push('Receitas (' + byType.receita.length + '): ' + byType.receita.join(', '));
+    if (byType.transferencia.length) partes.push('Transferencias (' + byType.transferencia.length + '): ' + byType.transferencia.join(', '));
+    return {
+      ok: true,
+      mensagem: partes.length ? partes.join('\n') : 'Nenhuma categoria ativa encontrada.'
+    };
+  }
+
+  if (cmd.acao === 'ListarRegras') {
+    const rules = (context.categoryRules || []).slice().sort((a, b) => b.prioridade - a.prioridade);
+    if (!rules.length) {
+      return { ok: true, mensagem: 'Nenhuma regra ativa cadastrada em RegrasCategorias.' };
+    }
+    const linhas = rules.slice(0, 25).map(r => '[' + r.prioridade + '] "' + r.textoContem + '" -> ' + r.categoria);
+    const extra = rules.length > 25 ? '\n... e mais ' + (rules.length - 25) + ' regras.' : '';
+    return {
+      ok: true,
+      mensagem: 'Regras ativas (' + rules.length + '):\n' + linhas.join('\n') + extra
+    };
+  }
+
+  if (cmd.acao === 'CriarCategoria') {
+    return criarCategoriaPlanilhaV127_(cmd.tipo, cmd.nome);
+  }
+
+  if (cmd.acao === 'DesativarCategoria') {
+    return desativarCategoriaPlanilhaV127_(cmd.nome);
+  }
+
+  if (cmd.acao === 'CriarRegra') {
+    return criarOuAtualizarRegraCategoriaV127_(cmd.termo, cmd.categoria, cmd.prioridade || 100, context);
+  }
+
+  if (cmd.acao === 'DesativarRegra') {
+    return desativarRegraPlanilhaV127_(cmd.termo);
+  }
+
+  if (cmd.acao === 'ReclassificarOutros') {
+    const res = reclassificarOutrosV127(!!cmd.aplicar);
+    if (!res.totalCandidatos) {
+      return { ok: true, mensagem: 'Nenhum lancamento em "Outros" pode ser reclassificado automaticamente com as regras atuais.' };
+    }
+    const preview = res.alteracoes.slice(0, 10).map(a => '- ' + a.descricao + ' (' + a.de + ' -> ' + a.para + ')').join('\n');
+    const sufixo = cmd.aplicar
+      ? 'Reclassificacao aplicada em ' + res.totalCandidatos + ' lancamento(s).'
+      : 'Previa: ' + res.totalCandidatos + ' lancamento(s) podem ser reclassificados. Para aplicar, responda "reclassificar outros agora".';
+    return {
+      ok: true,
+      mensagem: sufixo + '\n' + preview
+    };
+  }
+
+  return { ok: false, mensagem: 'Comando de categoria nao reconhecido.' };
+}
+
+function criarCategoriaPlanilhaV127_(tipo, nome) {
+  const ss = getFinanceSpreadsheet_();
+  const sheet = getOrCreateSheet_(ss, FINANCE_AI.SHEETS.CATEGORIES);
+  configurarCategorias_(sheet);
+  const rows = sheet.getDataRange().getValues();
+  const nomeNorm = normalizarTexto_(nome);
+
+  for (let i = 1; i < rows.length; i += 1) {
+    if (normalizarTexto_(rows[i][1]) === nomeNorm) {
+      if (normalizarTexto_(rows[i][2]) === 'nao') {
+        sheet.getRange(i + 1, 3).setValue('Sim');
+        if (String(rows[i][0] || '') === 'Despesa') {
+          const bSheet = ss.getSheetByName(FINANCE_AI.SHEETS.BUDGETS);
+          if (bSheet) sincronizarCategoriasOrcamento_(bSheet);
+        }
+        SpreadsheetApp.flush();
+        return { ok: true, mensagem: 'Categoria "' + rows[i][1] + '" reativada.' };
+      }
+      return { ok: true, mensagem: 'A categoria "' + rows[i][1] + '" ja existe e esta ativa.' };
+    }
+  }
+
+  sheet.appendRow([tipo, nome, 'Sim', normalizarTexto_(nome)]);
+  if (tipo === 'Despesa') {
+    const budgetsSheet = ss.getSheetByName(FINANCE_AI.SHEETS.BUDGETS);
+    if (budgetsSheet) sincronizarCategoriasOrcamento_(budgetsSheet);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true, mensagem: 'Categoria "' + nome + '" (' + tipo + ') criada com sucesso.' };
+}
+
+function desativarCategoriaPlanilhaV127_(nome) {
+  const ss = getFinanceSpreadsheet_();
+  const sheet = ss.getSheetByName(FINANCE_AI.SHEETS.CATEGORIES);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { ok: false, mensagem: 'A aba Categorias esta vazia.' };
+  }
+  const rows = sheet.getDataRange().getValues();
+  const nomeNorm = normalizarTexto_(nome);
+  for (let i = 1; i < rows.length; i += 1) {
+    if (normalizarTexto_(rows[i][1]) === nomeNorm) {
+      sheet.getRange(i + 1, 3).setValue('Nao');
+      SpreadsheetApp.flush();
+      return { ok: true, mensagem: 'Categoria "' + rows[i][1] + '" desativada.' };
+    }
+  }
+  return { ok: false, precisaRevisao: true, mensagem: 'Categoria "' + nome + '" nao encontrada.' };
+}
+
+function criarOuAtualizarRegraCategoriaV127_(termo, categoriaDesejada, prioridade, context) {
+  const catNorm = normalizarTexto_(categoriaDesejada);
+  const categoriaOficial = ((context && context.categories) || []).find(c => normalizarTexto_(c) === catNorm);
+  if (!categoriaOficial) {
+    return {
+      ok: false,
+      precisaRevisao: true,
+      mensagem: 'A categoria "' + categoriaDesejada + '" nao esta ativa em Categorias. Crie antes com "criar categoria ' + categoriaDesejada + '".'
+    };
+  }
+
+  const ss = getFinanceSpreadsheet_();
+  const sheet = getOrCreateSheet_(ss, FINANCE_AI.SHEETS.CATEGORY_RULES);
+  configurarRegrasCategorias_(sheet);
+  const rows = sheet.getDataRange().getValues();
+  const termoNorm = normalizarTexto_(termo);
+
+  for (let i = 1; i < rows.length; i += 1) {
+    if (normalizarTexto_(rows[i][1]) === termoNorm) {
+      sheet.getRange(i + 1, 1, 1, 4).setValues([[prioridade, termo, categoriaOficial, 'Sim']]);
+      SpreadsheetApp.flush();
+      return { ok: true, mensagem: 'Regra atualizada: "' + termo + '" -> ' + categoriaOficial + ' (prioridade ' + prioridade + ').' };
+    }
+  }
+
+  sheet.appendRow([prioridade, termo, categoriaOficial, 'Sim']);
+  SpreadsheetApp.flush();
+  return { ok: true, mensagem: 'Regra criada: "' + termo + '" -> ' + categoriaOficial + ' (prioridade ' + prioridade + ').' };
+}
+
+function desativarRegraPlanilhaV127_(termo) {
+  const ss = getFinanceSpreadsheet_();
+  const sheet = ss.getSheetByName(FINANCE_AI.SHEETS.CATEGORY_RULES);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { ok: false, mensagem: 'A aba RegrasCategorias esta vazia.' };
+  }
+  const rows = sheet.getDataRange().getValues();
+  const termoNorm = normalizarTexto_(termo);
+  for (let i = 1; i < rows.length; i += 1) {
+    if (normalizarTexto_(rows[i][1]) === termoNorm) {
+      sheet.getRange(i + 1, 4).setValue('Nao');
+      SpreadsheetApp.flush();
+      return { ok: true, mensagem: 'Regra "' + rows[i][1] + '" desativada.' };
+    }
+  }
+  return { ok: false, precisaRevisao: true, mensagem: 'Regra "' + termo + '" nao encontrada.' };
+}
+
+function reclassificarOutrosV127(aplicar) {
+  const ss = getFinanceSpreadsheet_();
+  const txSheet = ss.getSheetByName(FINANCE_AI.SHEETS.TRANSACTIONS);
+  if (!txSheet || txSheet.getLastRow() < 2) {
+    return { ok: true, totalCandidatos: 0, alteracoes: [] };
+  }
+
+  const context = getFinanceContext_();
+  const lastRow = txSheet.getLastRow();
+  const lastCol = Math.max(17, txSheet.getLastColumn());
+  const values = txSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  const alteracoes = [];
+
+  for (let i = 0; i < values.length; i += 1) {
+    const row = values[i];
+    const tipo = String(row[2] || '').trim();
+    const descricao = String(row[3] || '').trim();
+    const catAtual = String(row[4] || '').trim();
+    const observacao = String(row[10] || '').trim();
+    const textoOriginal = String(row[11] || '').trim();
+    const favorecido = String(row[16] || '').trim();
+    const catNorm = normalizarTexto_(catAtual);
+
+    if (catNorm !== 'outros' && catNorm !== 'outras receitas') {
+      continue;
+    }
+
+    const res = aplicarPoliticaCategoriaRC3F36_(
+      {
+        tipo: tipo,
+        descricao: descricao,
+        categoria: catAtual,
+        observacao: observacao,
+        favorecido: favorecido
+      },
+      textoOriginal || descricao,
+      context
+    );
+
+    if (res && res.ok && res.transacao && normalizarTexto_(res.transacao.categoria) !== catNorm) {
+      alteracoes.push({
+        linha: i + 2,
+        descricao: descricao || textoOriginal,
+        de: catAtual,
+        para: res.transacao.categoria
+      });
+      if (aplicar) {
+        txSheet.getRange(i + 2, 5).setValue(res.transacao.categoria);
+      }
+    }
+  }
+
+  if (aplicar && alteracoes.length) {
+    SpreadsheetApp.flush();
+    try {
+      atualizarResumoFinanceiro_();
+    } catch (e) {
+      console.error('Falha ao atualizar resumos apos reclassificacao: ' + e);
+    }
+  }
+
+  return {
+    ok: true,
+    aplicado: !!aplicar,
+    totalCandidatos: alteracoes.length,
+    alteracoes: alteracoes
+  };
+}
+
+function reclassificarOutrosV127Menu() {
+  const res = reclassificarOutrosV127(true);
+  SpreadsheetApp.getUi().alert(
+    'Finance AI Lite',
+    res.totalCandidatos
+      ? 'Reclassificados ' + res.totalCandidatos + ' lancamento(s) que estavam em Outros.'
+      : 'Nenhum lancamento em Outros precisou de reclassificacao.',
+    SpreadsheetApp.getUi().ButtonSet.OK
+  );
+}
+
 function testarMelhoriasV127() {
   const baseV126 = testarMelhoriasV126();
   const context = {
@@ -63128,6 +63524,24 @@ function testarMelhoriasV127() {
     []
   );
   add('Validacao por tipo impede Salario em Despesa', tipoIncompativel.ok && tipoIncompativel.transacao.categoria === 'Outros');
+
+  // 5. Comandos de gestao de categorias/regras pelo chat
+  const cmdRegra = interpretarComandoCategoriaChatV127_('cria regra assai -> Mercado');
+  add('Chat interpreta criacao de regra', cmdRegra && cmdRegra.acao === 'CriarRegra' && cmdRegra.termo === 'assai' && cmdRegra.categoria === 'Mercado');
+
+  const cmdCat = interpretarComandoCategoriaChatV127_('criar categoria Despesa Academia');
+  add('Chat interpreta criacao de categoria', cmdCat && cmdCat.acao === 'CriarCategoria' && cmdCat.tipo === 'Despesa' && cmdCat.nome === 'Academia');
+
+  const cmdList = interpretarComandoCategoriaChatV127_('listar categorias');
+  add('Chat interpreta listagem de categorias', cmdList && cmdList.acao === 'ListarCategorias');
+
+  // 6. Sugestao de aprendizado pos-edicao
+  const dica = sugerirRegraAposEdicaoCategoriaV127_(
+    { categoria: 'Outros' },
+    { categoria: 'Pets', favorecido: 'Cobasi', descricao: 'Pagamento para Cobasi' },
+    context
+  );
+  add('Edicao de categoria sugere regra automatica', dica.includes('Cobasi') && dica.includes('Pets'));
 
   const resultado = {
     ok: baseV126.ok && testes.every(t => t.ok),
