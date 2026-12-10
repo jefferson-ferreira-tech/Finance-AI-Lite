@@ -1,5 +1,5 @@
 const FINANCE_AI = {
-  VERSION: '1.2.7',
+  VERSION: '1.2.8',
   MODEL: 'gemini-3.5-flash-lite',
   TIMEZONE: 'America/Sao_Paulo',
   PROPERTIES: {
@@ -44,7 +44,7 @@ function onOpen() {
     SpreadsheetApp.getUi();
 
   const webAppMenu =
-    ui.createMenu('Web App v1.2.7')
+    ui.createMenu('Web App v1.2.8')
       .addItem(
         'Configurar backend',
         'configurarBackendWebApp'
@@ -75,6 +75,7 @@ function onOpen() {
     .addItem('Atualizar analise inteligente', 'atualizarAnaliseInteligente')
     .addItem('Atualizar Insights', 'atualizarInsights')
     .addItem('Atualizar central de alertas', 'atualizarCentralAlertas')
+    .addItem('Telegram: enviar alertas agora', 'enviarAlertasProativosTelegramAgoraV128')
     .addItem('Atualizar previsoes', 'atualizarPrevisoes')
     .addSeparator()
     .addItem('Gerar relatorio mensal', 'gerarRelatorioMensal')
@@ -14585,6 +14586,15 @@ function processarLancamento(
   if (comandoCategoriaV127) {
     return executarComandoCategoriaChatV127_(
       comandoCategoriaV127
+    );
+  }
+
+  const comandoAlertaTelegramV128 =
+    interpretarComandoTelegramAlertasV128_(texto);
+
+  if (comandoAlertaTelegramV128) {
+    return executarComandoTelegramAlertasV128_(
+      comandoAlertaTelegramV128
     );
   }
 
@@ -49151,8 +49161,11 @@ function executarComLockAutomacaoV44_(
 function executarSincronizacaoAlertasAutomaticaV44() {
   return executarComLockAutomacaoV44_(
     'alertas',
-    () =>
-      sincronizarCentralAlertasV42_()
+    () => {
+      const sync = sincronizarCentralAlertasV42_();
+      const telegram = enviarAlertasProativosTelegramV128_({ silencioso: true });
+      return Object.assign({}, sync || {}, { telegram: telegram });
+    }
   );
 }
 
@@ -63147,12 +63160,12 @@ function interpretarComandoCategoriaChatV127_(texto) {
   }
 
   // Listar categorias
-  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?categorias|listar?\s+categorias|minhas\s+categorias|ver\s+categorias)\??$/i.test(t)) {
+  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?categorias?|listar?\s+categorias?|minhas\s+categorias?|ver\s+categorias?)\??$/i.test(t)) {
     return { acao: 'ListarCategorias' };
   }
 
   // Listar regras
-  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?regras(?:\s+de\s+categorias?)?|listar?\s+regras(?:\s+de\s+categorias?)?|ver\s+regras)\??$/i.test(t)) {
+  if (/^(?:quais\s+(?:sao\s+)?(?:as\s+|minhas\s+)?regras?(?:\s+de\s+categorias?)?|listar?\s+regras?(?:\s+de\s+categorias?)?|ver\s+regras?)\??$/i.test(t)) {
     return { acao: 'ListarRegras' };
   }
 
@@ -63533,7 +63546,8 @@ function testarMelhoriasV127() {
   add('Chat interpreta criacao de categoria', cmdCat && cmdCat.acao === 'CriarCategoria' && cmdCat.tipo === 'Despesa' && cmdCat.nome === 'Academia');
 
   const cmdList = interpretarComandoCategoriaChatV127_('listar categorias');
-  add('Chat interpreta listagem de categorias', cmdList && cmdList.acao === 'ListarCategorias');
+  const cmdListSing = interpretarComandoCategoriaChatV127_('listar categoria');
+  add('Chat interpreta listagem de categorias', cmdList && cmdList.acao === 'ListarCategorias' && cmdListSing && cmdListSing.acao === 'ListarCategorias');
 
   // 6. Sugestao de aprendizado pos-edicao
   const dica = sugerirRegraAposEdicaoCategoriaV127_(
@@ -63546,6 +63560,299 @@ function testarMelhoriasV127() {
   const resultado = {
     ok: baseV126.ok && testes.every(t => t.ok),
     v126: baseV126,
+    aprovados: testes.filter(t => t.ok).length,
+    total: testes.length,
+    testes: testes
+  };
+  console.log(JSON.stringify(resultado));
+  return resultado;
+}
+
+// ===================================================================
+// v1.2.8 — ALERTAS PROATIVOS NO TELEGRAM
+// ===================================================================
+
+const FINANCE_AI_TELEGRAM_SENT_PROP_V128_ = 'FINANCE_AI_TELEGRAM_SENT_ALERTS_V128';
+
+function escaparHtmlTelegramV128_(texto) {
+  return String(texto || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function obterConfigTelegramV128_() {
+  if (typeof PropertiesService === 'undefined' || !PropertiesService.getScriptProperties) {
+    return { ok: false, token: '', chatId: '', motivo: 'PropertiesService indisponivel.' };
+  }
+  const props = PropertiesService.getScriptProperties();
+  const token = String(props.getProperty('TELEGRAM_TOKEN') || '').trim();
+  const chatId = String(props.getProperty('TELEGRAM_CHAT_ID') || '').trim();
+  if (!token || !chatId) {
+    return {
+      ok: false,
+      token: token,
+      chatId: chatId,
+      motivo: 'TELEGRAM_TOKEN ou TELEGRAM_CHAT_ID nao configurado em Script Properties.'
+    };
+  }
+  return { ok: true, token: token, chatId: chatId };
+}
+
+function enviarMensagemTelegramProativaV128_(htmlText) {
+  const cfg = obterConfigTelegramV128_();
+  if (!cfg.ok) {
+    return { ok: false, enviado: false, motivo: cfg.motivo };
+  }
+
+  const url = 'https://api.telegram.org/bot' + cfg.token + '/sendMessage';
+  const payload = {
+    chat_id: cfg.chatId,
+    text: String(htmlText || '').slice(0, 4090),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true
+  };
+
+  try {
+    const resp = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    const code = resp.getResponseCode();
+    if (code >= 200 && code < 300) {
+      return { ok: true, enviado: true, statusCode: code };
+    }
+    return {
+      ok: false,
+      enviado: false,
+      statusCode: code,
+      motivo: 'Telegram API HTTP ' + code + ': ' + resp.getContentText()
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      enviado: false,
+      motivo: String(e && e.message ? e.message : e)
+    };
+  }
+}
+
+function assinaturaAlertaTelegramV128_(alerta) {
+  const id = String((alerta && alerta.id) || '').trim();
+  const prioridade = String((alerta && alerta.prioridade) || '').trim();
+  const titulo = String((alerta && alerta.titulo) || '').trim();
+  const detalhe = String((alerta && (alerta.detalhe || alerta.descricao || alerta.mensagem)) || '').trim();
+  return [id, prioridade, titulo, detalhe].join('::');
+}
+
+function filtrarAlertasParaEnvioTelegramV128_(alertas, registroEnvios, agoraMs, opcoes) {
+  const opts = opcoes || {};
+  const forcar = !!opts.forcar;
+  const janelaMs = Number(opts.janelaDeduplicacaoMs || 24 * 60 * 60 * 1000);
+  const prioridadesAceitas = Array.isArray(opts.prioridades)
+    ? new Set(opts.prioridades.map(p => normalizarTexto_(p)))
+    : new Set(['alta', 'media']);
+
+  const historico = Object.assign({}, registroEnvios || {});
+  const selecionados = [];
+
+  (Array.isArray(alertas) ? alertas : []).forEach(alerta => {
+    if (!alerta || normalizarTexto_(alerta.status) !== 'ativo') return;
+    const prioNorm = normalizarTexto_(alerta.prioridade);
+    if (!forcar && !prioridadesAceitas.has(prioNorm)) return;
+
+    const chave = assinaturaAlertaTelegramV128_(alerta);
+    const ultimoEnvio = Number(historico[chave] || 0);
+    if (forcar || !ultimoEnvio || (agoraMs - ultimoEnvio) >= janelaMs) {
+      selecionados.push(alerta);
+      historico[chave] = agoraMs;
+    }
+  });
+
+  // Limpa entradas antigas (> 7 dias) para nao inflar Script Properties.
+  const limiteLimpeza = agoraMs - (7 * 24 * 60 * 60 * 1000);
+  Object.keys(historico).forEach(k => {
+    if (Number(historico[k] || 0) < limiteLimpeza) {
+      delete historico[k];
+    }
+  });
+
+  return {
+    selecionados: selecionados,
+    novoHistorico: historico
+  };
+}
+
+function montarMensagemAlertasTelegramV128_(alertas) {
+  const lista = Array.isArray(alertas) ? alertas : [];
+  if (!lista.length) return '';
+
+  const ordenados = lista.slice().sort((a, b) => {
+    const peso = p => (normalizarTexto_(p) === 'alta' ? 3 : (normalizarTexto_(p) === 'media' ? 2 : 1));
+    return peso(b.prioridade) - peso(a.prioridade);
+  });
+
+  const exibidos = ordenados.slice(0, 8);
+  const linhas = ['<b>Finance AI Lite — Alertas Financeiros</b>', ''];
+
+  exibidos.forEach(item => {
+    const prio = String(item.prioridade || 'Media').toUpperCase();
+    const icone = normalizarTexto_(item.prioridade) === 'alta' ? '[ALTA]' : '[MEDIA]';
+    const titulo = escaparHtmlTelegramV128_(item.titulo || item.tipo || 'Alerta');
+    const detalhe = escaparHtmlTelegramV128_(item.detalhe || item.descricao || item.mensagem || '');
+    const acao = escaparHtmlTelegramV128_(item.acaoRecomendada || item.recomendacao || '');
+
+    linhas.push(icone + ' <b>' + titulo + '</b> (' + escaparHtmlTelegramV128_(prio) + ')');
+    if (detalhe) linhas.push('• ' + detalhe);
+    if (acao) linhas.push('<i>Acao: ' + acao + '</i>');
+    linhas.push('');
+  });
+
+  if (ordenados.length > exibidos.length) {
+    linhas.push('<i>... e mais ' + (ordenados.length - exibidos.length) + ' alerta(s) ativo(s) na aba Alertas.</i>');
+  }
+
+  return linhas.join('\n').trim();
+}
+
+function lerHistoricoEnviosTelegramV128_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(FINANCE_AI_TELEGRAM_SENT_PROP_V128_);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function salvarHistoricoEnviosTelegramV128_(historico) {
+  try {
+    PropertiesService.getScriptProperties().setProperty(
+      FINANCE_AI_TELEGRAM_SENT_PROP_V128_,
+      JSON.stringify(historico || {})
+    );
+  } catch (e) {}
+}
+
+function enviarAlertasProativosTelegramV128_(opcoes) {
+  const opts = opcoes || {};
+  const ss = getFinanceSpreadsheet_();
+  const sheet = ss.getSheetByName(FINANCE_AI.SHEETS.ALERTS);
+  const alertas = lerCentralAlertasV42_(sheet);
+  const agoraMs = Date.now();
+  const historico = lerHistoricoEnviosTelegramV128_();
+
+  const filtro = filtrarAlertasParaEnvioTelegramV128_(alertas, historico, agoraMs, opts);
+  if (!filtro.selecionados.length) {
+    return {
+      ok: true,
+      enviado: false,
+      quantidade: 0,
+      motivo: 'Nenhum alerta novo ou elegivel para envio.'
+    };
+  }
+
+  const mensagemHtml = montarMensagemAlertasTelegramV128_(filtro.selecionados);
+  const envio = enviarMensagemTelegramProativaV128_(mensagemHtml);
+
+  if (envio.ok && envio.enviado) {
+    salvarHistoricoEnviosTelegramV128_(filtro.novoHistorico);
+  }
+
+  return Object.assign({}, envio, {
+    quantidade: filtro.selecionados.length
+  });
+}
+
+function enviarAlertasProativosTelegramAgoraV128() {
+  sincronizarCentralAlertasV42_();
+  const res = enviarAlertasProativosTelegramV128_({ forcar: true });
+  SpreadsheetApp.getUi().alert(
+    'Finance AI Lite — Telegram',
+    res.enviado
+      ? 'Enviado(s) ' + res.quantidade + ' alerta(s) para o Telegram.'
+      : ('Nenhum alerta enviado: ' + (res.motivo || 'sem alertas ativos.')),
+    SpreadsheetApp.getUi().ButtonSet.OK
+  );
+  return res;
+}
+
+function interpretarComandoTelegramAlertasV128_(texto) {
+  const t = normalizarTexto_(texto);
+  if (!t) return null;
+  if (/^(?:enviar|mandar)\s+alertas?\s+(?:no|pro|para\s+o)\s+telegram\.?$/i.test(t)) {
+    return { acao: 'EnviarAlertasTelegram', forcar: true };
+  }
+  if (/^(?:quais\s+(?:sao\s+)?os\s+)?alertas\s+ativos\??$/i.test(t)) {
+    return { acao: 'ListarAlertasAtivos' };
+  }
+  return null;
+}
+
+function executarComandoTelegramAlertasV128_(cmd) {
+  if (cmd.acao === 'EnviarAlertasTelegram') {
+    sincronizarCentralAlertasV42_();
+    const res = enviarAlertasProativosTelegramV128_({ forcar: !!cmd.forcar });
+    return {
+      ok: res.ok,
+      mensagem: res.enviado
+        ? 'Enviados ' + res.quantidade + ' alerta(s) para o Telegram.'
+        : 'Nenhum alerta enviado: ' + (res.motivo || 'sem alertas elegiveis.')
+    };
+  }
+
+  if (cmd.acao === 'ListarAlertasAtivos') {
+    const ss = getFinanceSpreadsheet_();
+    const alertas = lerCentralAlertasV42_(ss.getSheetByName(FINANCE_AI.SHEETS.ALERTS))
+      .filter(a => normalizarTexto_(a.status) === 'ativo');
+    if (!alertas.length) {
+      return { ok: true, mensagem: 'Nenhum alerta ativo no momento.' };
+    }
+    const linhas = alertas.slice(0, 10).map(a => '[' + a.prioridade + '] ' + (a.titulo || a.tipo));
+    return { ok: true, mensagem: 'Alertas ativos (' + alertas.length + '):\n' + linhas.join('\n') };
+  }
+
+  return null;
+}
+
+function testarMelhoriasV128() {
+  const baseV127 = testarMelhoriasV127();
+  const testes = [];
+  const add = (nome, ok) => testes.push({ nome: nome, ok: !!ok });
+
+  // 1. Escape HTML seguro para Telegram
+  const escaped = escaparHtmlTelegramV128_('Gasto <Mercado> & "Lazer" > 80%');
+  add('Escape HTML Telegram funciona', escaped === 'Gasto &lt;Mercado&gt; &amp; "Lazer" &gt; 80%');
+
+  // 2. Deduplicacao evita spam dentro de 24h e filtra Baixa por padrao
+  const agora = 1700000000000;
+  const alertasMock = [
+    { id: 'A1', status: 'Ativo', prioridade: 'Alta', titulo: 'Orcamento Mercado em 92%', detalhe: 'R$ 920 de R$ 1.000' },
+    { id: 'A2', status: 'Ativo', prioridade: 'Baixa', titulo: 'Aviso leve', detalhe: 'Informativo' },
+    { id: 'A3', status: 'Resolvido', prioridade: 'Alta', titulo: 'Resolvido', detalhe: 'Nao deve enviar' }
+  ];
+
+  const passo1 = filtrarAlertasParaEnvioTelegramV128_(alertasMock, {}, agora, {});
+  add('Envia Alta e ignora Baixa/Resolvido', passo1.selecionados.length === 1 && passo1.selecionados[0].id === 'A1');
+
+  const passo2 = filtrarAlertasParaEnvioTelegramV128_(alertasMock, passo1.novoHistorico, agora + 3600000, {});
+  add('Deduplicacao bloqueia reenvio em 1h', passo2.selecionados.length === 0);
+
+  const passo3 = filtrarAlertasParaEnvioTelegramV128_(alertasMock, passo1.novoHistorico, agora + (25 * 3600000), {});
+  add('Permite reenvio apos 24h', passo3.selecionados.length === 1);
+
+  // 3. Formatacao HTML da mensagem
+  const msg = montarMensagemAlertasTelegramV128_(passo1.selecionados);
+  add('Mensagem HTML contem cabecalho e titulo', msg.includes('<b>Finance AI Lite') && msg.includes('Orcamento Mercado em 92%'));
+
+  // 4. Comando de chat
+  const cmd = interpretarComandoTelegramAlertasV128_('enviar alertas no telegram');
+  add('Chat interpreta envio de alertas Telegram', cmd && cmd.acao === 'EnviarAlertasTelegram');
+
+  const resultado = {
+    ok: baseV127.ok && testes.every(t => t.ok),
+    v127: baseV127,
     aprovados: testes.filter(t => t.ok).length,
     total: testes.length,
     testes: testes

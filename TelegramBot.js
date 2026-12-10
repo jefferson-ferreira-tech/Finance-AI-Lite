@@ -25,8 +25,8 @@ function doPost(e) {
       }
     }
 
-    const token = props.getProperty('TELEGRAM_TOKEN');
-    const allowedChatId = props.getProperty('TELEGRAM_CHAT_ID');
+    const token = String(props.getProperty('TELEGRAM_TOKEN') || '').trim();
+    const allowedChatId = String(props.getProperty('TELEGRAM_CHAT_ID') || '').trim();
 
     let chatId = '';
     let textoEntrada = '';
@@ -35,14 +35,14 @@ function doPost(e) {
     if (update.callback_query) {
       const cb = update.callback_query;
       chatId = String(cb.message && cb.message.chat ? cb.message.chat.id : '');
-      if (chatId !== allowedChatId) return ContentService.createTextOutput('Unauthorized');
+      if (chatId !== allowedChatId) { console.warn('TelegramBot Unauthorized chatId:', chatId); return ContentService.createTextOutput('Unauthorized'); }
 
       responderCallbackTelegram_(token, cb.id);
       textoEntrada = String(cb.data || '').trim(); // "CONFIRMAR" ou "CANCELAR"
     } else if (update.message && update.message.chat) {
       const msg = update.message;
       chatId = String(msg.chat.id);
-      if (chatId !== allowedChatId) return ContentService.createTextOutput('Unauthorized');
+      if (chatId !== allowedChatId) { console.warn('TelegramBot Unauthorized chatId:', chatId); return ContentService.createTextOutput('Unauthorized'); }
 
       if (msg.text) {
         textoEntrada = msg.text.trim();
@@ -73,7 +73,9 @@ function doPost(e) {
     // 3. Chama a engine principal do Finance AI Lite
     const requestId = 'tg-' + (updateId || Date.now());
     const sessionId = 'telegram-' + chatId;
+    console.log('TG doPost entrada:', { updateId: updateId, chatId: chatId, textoEntrada: textoEntrada });
     const response = processarMensagemWeb(textoEntrada, requestId, sessionId);
+    console.log('TG engine response:', { ok: response && response.ok, temMensagem: !!(response && response.mensagem), natureza: response && response.natureza });
 
     const textoResposta =
       response && response.mensagem
@@ -124,19 +126,24 @@ function enviarMensagemTelegram_(token, chatId, texto, replyMarkup) {
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
   });
+  console.log('TG sendMessage HTTP:', res.getResponseCode());
 
   if (res.getResponseCode() !== 200) {
+    console.warn('Telegram sendMessage HTML falhou:', res.getResponseCode(), res.getContentText());
     const fallbackPayload = {
       chat_id: chatId,
       text: String(texto || '')
     };
     if (replyMarkup) fallbackPayload.reply_markup = replyMarkup;
-    UrlFetchApp.fetch(url, {
+    const fallbackRes = UrlFetchApp.fetch(url, {
       method: 'post',
       contentType: 'application/json',
       payload: JSON.stringify(fallbackPayload),
       muteHttpExceptions: true
     });
+    if (fallbackRes.getResponseCode() !== 200) {
+      console.error('Telegram sendMessage fallback falhou:', fallbackRes.getResponseCode(), fallbackRes.getContentText());
+    }
   }
 }
 
