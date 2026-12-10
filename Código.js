@@ -1,5 +1,5 @@
 const FINANCE_AI = {
-  VERSION: '1.2.6',
+  VERSION: '1.2.7',
   MODEL: 'gemini-3.5-flash-lite',
   TIMEZONE: 'America/Sao_Paulo',
   PROPERTIES: {
@@ -44,7 +44,7 @@ function onOpen() {
     SpreadsheetApp.getUi();
 
   const webAppMenu =
-    ui.createMenu('Web App v1.2.6')
+    ui.createMenu('Web App v1.2.7')
       .addItem(
         'Configurar backend',
         'configurarBackendWebApp'
@@ -64,6 +64,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Configurar planilha', 'configurarPlanilha')
     .addItem('Instalar melhorias v1.2.6', 'instalarMelhoriasV126')
+    .addItem('Instalar melhorias v1.2.7', 'instalarMelhoriasV127')
     .addItem('Atualizar resumos financeiros', 'atualizarResumoFinanceiro')
     .addItem('Atualizar Dashboard v2', 'atualizarDashboardV2')
     .addItem('Dashboard: mes anterior', 'dashboardMesAnteriorV23')
@@ -1247,18 +1248,27 @@ function configurarCategorias_(sheet) {
       ['Tipo', 'Categoria', 'Ativa', 'Palavras-chave'],
       ['Receita', 'Salario', 'Sim', 'salario, pagamento, holerite'],
       ['Receita', 'Freelance', 'Sim', 'freela, freelance, cache'],
-      ['Receita', 'Reembolso', 'Sim', 'reembolso, devolucao'],
+      ['Receita', 'Reembolso', 'Sim', 'reembolso, devolucao, estorno'],
+      ['Receita', 'Rendimentos', 'Sim', 'rendimento, dividendo, jcp, cdb, tesouro, selic, fii, poupanca'],
+      ['Receita', 'Vendas', 'Sim', 'venda, vendi, desapego, olx, mercado livre, enjoei'],
       ['Receita', 'Outras receitas', 'Sim', ''],
-      ['Despesa', 'Alimentacao', 'Sim', 'restaurante, lanche, ifood, mercado, supermercado'],
-      ['Despesa', 'Transporte', 'Sim', 'uber, 99, onibus, trem, metro, gasolina'],
-      ['Despesa', 'Moradia', 'Sim', 'aluguel, condominio'],
-      ['Despesa', 'Contas da casa', 'Sim', 'internet, luz, agua, telefone'],
-      ['Despesa', 'Saude', 'Sim', 'farmacia, medico, dentista'],
-      ['Despesa', 'Lazer', 'Sim', 'cinema, bar, festa, streaming'],
-      ['Despesa', 'Compras', 'Sim', 'roupa, tenis, eletronico'],
-      ['Despesa', 'Educacao', 'Sim', 'faculdade, curso, livro'],
-      ['Despesa', 'Assinaturas', 'Sim', 'assinatura, plano'],
-      ['Despesa', 'Impostos e tarifas', 'Sim', 'tarifa, imposto, taxa'],
+      ['Despesa', 'Mercado', 'Sim', 'mercado, supermercado, hipermercado, hortifruti, acougue, padaria, atacadao, assai, carrefour, pao de acucar'],
+      ['Despesa', 'Restaurantes e delivery', 'Sim', 'restaurante, lanche, lanchonete, ifood, rappi, 99food, hamburguer, pizza, cafe, cafeteria, almoco, jantar'],
+      ['Despesa', 'Alimentacao', 'Sim', 'alimentacao, marmita, refeicao, feira'],
+      ['Despesa', 'Transporte', 'Sim', 'uber, 99app, 99 pop, corrida 99, onibus, trem, metro, gasolina, estacionamento, pedagio, ipva, mecanico'],
+      ['Despesa', 'Moradia', 'Sim', 'aluguel, condominio, iptu'],
+      ['Despesa', 'Contas da casa', 'Sim', 'internet, luz, energia, agua, gas, telefone, celular'],
+      ['Despesa', 'Saude', 'Sim', 'farmacia, drogaria, medico, consulta, exame, dentista, psicologo, terapia'],
+      ['Despesa', 'Lazer', 'Sim', 'cinema, bar, festa, show, ingresso, teatro, parque'],
+      ['Despesa', 'Vestuario e cuidados', 'Sim', 'roupa, tenis, calcado, camiseta, calca, barbearia, cabeleireiro, salao, cosmetico, perfume'],
+      ['Despesa', 'Compras', 'Sim', 'eletronico, eletrodomestico, movel, acessorio, amazon, shopee'],
+      ['Despesa', 'Educacao', 'Sim', 'faculdade, uninter, curso, livro, mensalidade escolar'],
+      ['Despesa', 'Assinaturas', 'Sim', 'assinatura, plano, mensalidade, streaming, spotify, netflix, prime, youtube, icloud, google one'],
+      ['Despesa', 'Pets', 'Sim', 'pet, petshop, racao, veterinario, banho e tosa, cobasi, petz'],
+      ['Despesa', 'Presentes e doacoes', 'Sim', 'presente, aniversario, doacao, mimo, floricultura'],
+      ['Despesa', 'Viagens', 'Sim', 'viagem, hotel, pousada, airbnb, passagem, hospedagem, booking'],
+      ['Despesa', 'Investimentos e reserva', 'Sim', 'investimento, aporte, corretora, tesouro direto, cdb, acoes, fii, cripto, reserva'],
+      ['Despesa', 'Impostos e tarifas', 'Sim', 'tarifa, imposto, taxa, iof, anuidade, multa'],
       ['Despesa', 'Música', 'Sim', 'gravadora, subliminal senses, distribuidora musical, distribuicao musical, masterizacao'],
       ['Despesa', 'Outros', 'Sim', ''],
       ['Transferencia', 'Transferencia entre contas', 'Sim', 'transferi, transferencia']
@@ -1915,10 +1925,19 @@ function configurarRegrasCategorias_(sheet) {
   if (sheet.getLastRow() === 1) {
     const exemplos = [
       [100, 'uber', 'Transporte', 'Sim'],
-      [100, '99', 'Transporte', 'Sim'],
-      [100, 'ifood', 'Alimentacao', 'Sim'],
+      [100, '99app', 'Transporte', 'Sim'],
+      [100, '99 pop', 'Transporte', 'Sim'],
+      [100, 'ifood', 'Restaurantes e delivery', 'Sim'],
+      [100, 'rappi', 'Restaurantes e delivery', 'Sim'],
+      [100, 'carrefour', 'Mercado', 'Sim'],
+      [100, 'assai', 'Mercado', 'Sim'],
+      [100, 'atacadao', 'Mercado', 'Sim'],
       [100, 'spotify', 'Assinaturas', 'Sim'],
-      [100, 'carrefour', 'Alimentacao', 'Sim'],
+      [100, 'netflix', 'Assinaturas', 'Sim'],
+      [100, 'youtube premium', 'Assinaturas', 'Sim'],
+      [95, 'petz', 'Pets', 'Sim'],
+      [95, 'cobasi', 'Pets', 'Sim'],
+      [95, 'airbnb', 'Viagens', 'Sim'],
       [90, 'gravadora', 'Música', 'Sim'],
       [90, 'subliminal senses', 'Música', 'Sim'],
       [90, 'distribuidora musical', 'Música', 'Sim'],
@@ -17136,6 +17155,12 @@ function getFinanceContext_() {
   }
 
   const categories = [];
+  const categoryDetails = [];
+  const categoriesByType = {
+    receita: [],
+    despesa: [],
+    transferencia: []
+  };
 
   if (
     categoriesSheet &&
@@ -17159,9 +17184,29 @@ function getFinanceContext_() {
         row[1] &&
         active !== 'nao'
       ) {
-        categories.push(
-          String(row[1])
-        );
+        const nome = String(row[1]).trim();
+        const tipo = String(row[0] || '').trim();
+        const tipoNorm = normalizarTexto_(tipo);
+        const palavrasChave = String(row[3] || '')
+          .split(',')
+          .map(item => item.trim())
+          .filter(Boolean);
+
+        categories.push(nome);
+        categoryDetails.push({
+          tipo: tipo,
+          tipoNormalizado: tipoNorm,
+          nome: nome,
+          palavrasChave: palavrasChave
+        });
+
+        if (tipoNorm === 'receita') {
+          categoriesByType.receita.push(nome);
+        } else if (tipoNorm === 'despesa') {
+          categoriesByType.despesa.push(nome);
+        } else if (tipoNorm === 'transferencia') {
+          categoriesByType.transferencia.push(nome);
+        }
       }
     });
   }
@@ -17218,6 +17263,8 @@ function getFinanceContext_() {
     accountDetails,
     cards,
     categories,
+    categoryDetails,
+    categoriesByType,
     categoryRules
   };
 }
@@ -18551,6 +18598,61 @@ function testarCategoriasServicosRC3F33(silencioso) {
 }
 
 
+function escaparRegexV127_(texto) {
+  return String(texto || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function correspondeTermoCategoriaV127_(haystack, termo) {
+  const base = normalizarTexto_(haystack).replace(/(\d)[.,](?=\d)/g, '$1');
+  const alvo = normalizarTexto_(termo).replace(/(\d)[.,](?=\d)/g, '$1');
+  if (!base || !alvo) return false;
+  const regex = new RegExp('(?:^|[^a-z0-9])' + escaparRegexV127_(alvo) + '(?:$|[^a-z0-9])');
+  return regex.test(base);
+}
+
+function categoriasDoTipoV127_(tipo, context) {
+  const tipoNorm = normalizarTexto_(tipo);
+  if (context && context.categoriesByType && tipoNorm && Array.isArray(context.categoriesByType[tipoNorm]) && context.categoriesByType[tipoNorm].length) {
+    return context.categoriesByType[tipoNorm];
+  }
+  return (context && Array.isArray(context.categories)) ? context.categories : [];
+}
+
+function validarCategoriaPorTipoV127_(tx, context) {
+  const out = Object.assign({}, tx || {});
+  const permitidas = categoriasDoTipoV127_(out.tipo, context);
+  if (!permitidas.length) return out;
+  const desejada = normalizarTexto_(out.categoria);
+  const oficial = permitidas.find(cat => normalizarTexto_(cat) === desejada);
+  if (oficial) {
+    out.categoria = oficial;
+    return out;
+  }
+  out.categoria = categoriaPadraoMovimentacaoV121C_(out.tipo || 'Despesa', permitidas);
+  return out;
+}
+
+function aplicarPalavrasChaveCategoriaV127_(tx, textoOriginal, context) {
+  const details = (context && Array.isArray(context.categoryDetails)) ? context.categoryDetails : [];
+  if (!details.length) return { ok: true, transacao: tx };
+  const tipoNorm = normalizarTexto_(tx && tx.tipo);
+  const elegiveis = tipoNorm ? details.filter(item => !item.tipoNormalizado || item.tipoNormalizado === tipoNorm) : details;
+  const haystack = [textoOriginal || '', (tx && tx.descricao) || '', (tx && tx.favorecido) || '', (tx && tx.observacao) || ''].join(' ');
+  const matches = [];
+  elegiveis.forEach(item => {
+    (item.palavrasChave || []).forEach(kw => {
+      if (correspondeTermoCategoriaV127_(haystack, kw)) {
+        matches.push({ categoria: item.nome, termo: kw, tamanho: normalizarTexto_(kw).length });
+      }
+    });
+  });
+  if (!matches.length) return { ok: true, transacao: tx };
+  matches.sort((a, b) => b.tamanho - a.tamanho);
+  const out = Object.assign({}, tx || {});
+  out.categoria = matches[0].categoria;
+  return { ok: true, transacao: out, palavraChaveAplicada: matches[0] };
+}
+
 function aplicarPoliticaCategoriaRC3F36_(
   tx,
   textoOriginal,
@@ -18561,14 +18663,27 @@ function aplicarPoliticaCategoriaRC3F36_(
   const categoriaExplicita = categoriaExplicitaV126_(textoOriginal, context);
   if (categoriaExplicita) {
     tx.categoria = categoriaExplicita;
-    return { ok: true, transacao: tx };
+    return { ok: true, transacao: validarCategoriaPorTipoV127_(tx, context) };
   }
+
+  // 1. RegrasCategorias explicitas tem prioridade final deterministica.
+  const regraResultado = aplicarRegraCategoria_(
+    Object.assign({}, tx || {}),
+    textoOriginal,
+    context
+  );
+  if (!regraResultado.ok) {
+    return regraResultado;
+  }
+  if (regraResultado.regraAplicada) {
+    regraResultado.transacao = validarCategoriaPorTipoV127_(regraResultado.transacao, context);
+    return regraResultado;
+  }
+
+  // 2. Assinatura ativa conhecida corrige quando nao houve regra explicita.
   const categoriaServico =
     aplicarCategoriaServicoConhecidoRC3F33_(
-      Object.assign(
-        {},
-        tx || {}
-      ),
+      regraResultado.transacao,
       textoOriginal,
       context,
       assinaturasOverride
@@ -18577,18 +18692,24 @@ function aplicarPoliticaCategoriaRC3F36_(
   if (!categoriaServico.ok) {
     return categoriaServico;
   }
-
-  if (
-    categoriaServico.assinaturaAplicada
-  ) {
+  if (categoriaServico.assinaturaAplicada) {
+    categoriaServico.transacao = validarCategoriaPorTipoV127_(categoriaServico.transacao, context);
     return categoriaServico;
   }
 
-  return aplicarRegraCategoria_(
-    categoriaServico.transacao,
-    textoOriginal,
-    context
-  );
+  // 3. Palavras-chave da aba Categorias refinam categorias ausentes ou genericas.
+  const catAtualNorm = normalizarTexto_(categoriaServico.transacao && categoriaServico.transacao.categoria);
+  const ehGenerica = !catAtualNorm || catAtualNorm === 'outros' || catAtualNorm === 'outras receitas' || catAtualNorm === 'outras despesas';
+  let finalTx = categoriaServico.transacao;
+  if (ehGenerica) {
+    const kwResultado = aplicarPalavrasChaveCategoriaV127_(finalTx, textoOriginal, context);
+    finalTx = kwResultado.transacao;
+  }
+
+  return {
+    ok: true,
+    transacao: validarCategoriaPorTipoV127_(finalTx, context)
+  };
 }
 
 // ===================================================================
@@ -18862,7 +18983,10 @@ function aplicarRegraCategoria_(tx, textoOriginal, context) {
           return false;
         }
 
-        return haystack.includes(termo);
+        return correspondeTermoCategoriaV127_(
+          haystack,
+          termo
+        );
       })
       .sort((a, b) => {
         if (
@@ -62845,6 +62969,173 @@ function testarMelhoriasV126() {
   add('Categoria explicita preservada', aplicarPoliticaCategoriaRC3F36_(explicito.tx, explicitoTexto, context, []).transacao.categoria === 'Outros');
   add('Favorecido no contrato de edicao', camposSchemaOperacaoV122_('EditarTransacao').includes('novoFavorecido'));
   const resultado = {ok: testes.every(t => t.ok), aprovados: testes.filter(t => t.ok).length, total: testes.length, testes: testes};
+  console.log(JSON.stringify(resultado));
+  return resultado;
+}
+
+function instalarMelhoriasV127() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = getFinanceSpreadsheet_();
+    const categorias = getOrCreateSheet_(ss, FINANCE_AI.SHEETS.CATEGORIES);
+    configurarCategorias_(categorias);
+
+    const catRows = categorias.getDataRange().getValues();
+    const existentesCat = new Set(
+      catRows.slice(1).map(r => normalizarTexto_(r[0]) + '::' + normalizarTexto_(r[1]))
+    );
+
+    const novasCategorias = [
+      ['Receita', 'Rendimentos', 'Sim', 'rendimento, dividendo, jcp, cdb, tesouro, selic, fii, poupanca'],
+      ['Receita', 'Vendas', 'Sim', 'venda, vendi, desapego, olx, mercado livre, enjoei'],
+      ['Despesa', 'Mercado', 'Sim', 'mercado, supermercado, hipermercado, hortifruti, acougue, padaria, atacadao, assai, carrefour, pao de acucar'],
+      ['Despesa', 'Restaurantes e delivery', 'Sim', 'restaurante, lanche, lanchonete, ifood, rappi, 99food, hamburguer, pizza, cafe, cafeteria, almoco, jantar'],
+      ['Despesa', 'Vestuario e cuidados', 'Sim', 'roupa, tenis, calcado, camiseta, calca, barbearia, cabeleireiro, salao, cosmetico, perfume'],
+      ['Despesa', 'Pets', 'Sim', 'pet, petshop, racao, veterinario, banho e tosa, cobasi, petz'],
+      ['Despesa', 'Presentes e doacoes', 'Sim', 'presente, aniversario, doacao, mimo, floricultura'],
+      ['Despesa', 'Viagens', 'Sim', 'viagem, hotel, pousada, airbnb, passagem, hospedagem, booking'],
+      ['Despesa', 'Investimentos e reserva', 'Sim', 'investimento, aporte, corretora, tesouro direto, cdb, acoes, fii, cripto, reserva']
+    ];
+
+    const categoriasAdicionadas = [];
+    novasCategorias.forEach(row => {
+      const chave = normalizarTexto_(row[0]) + '::' + normalizarTexto_(row[1]);
+      if (!existentesCat.has(chave)) {
+        categorias.appendRow(row);
+        existentesCat.add(chave);
+        categoriasAdicionadas.push(row[1]);
+      }
+    });
+
+    // Ajusta sobreposicao padrao de 'streaming' em Lazer se ainda estiver identico ao template antigo.
+    const avisos = [];
+    for (let i = 1; i < catRows.length; i += 1) {
+      if (normalizarTexto_(catRows[i][0]) === 'despesa' && normalizarTexto_(catRows[i][1]) === 'lazer') {
+        const kwAtual = normalizarTexto_(catRows[i][3]);
+        if (kwAtual === 'cinema, bar, festa, streaming') {
+          categorias.getRange(i + 1, 4).setValue('cinema, bar, festa, show, ingresso, teatro, parque');
+        }
+      }
+    }
+
+    const regras = getOrCreateSheet_(ss, FINANCE_AI.SHEETS.CATEGORY_RULES);
+    configurarRegrasCategorias_(regras);
+    const regraRows = regras.getDataRange().getValues().slice(1);
+    const novasRegras = [
+      [100, '99app', 'Transporte', 'Sim'],
+      [100, '99 pop', 'Transporte', 'Sim'],
+      [100, 'rappi', 'Restaurantes e delivery', 'Sim'],
+      [100, 'assai', 'Mercado', 'Sim'],
+      [100, 'atacadao', 'Mercado', 'Sim'],
+      [100, 'netflix', 'Assinaturas', 'Sim'],
+      [100, 'youtube premium', 'Assinaturas', 'Sim'],
+      [95, 'petz', 'Pets', 'Sim'],
+      [95, 'cobasi', 'Pets', 'Sim'],
+      [95, 'airbnb', 'Viagens', 'Sim']
+    ];
+
+    const regrasAdicionadas = [];
+    novasRegras.forEach(nova => {
+      const termoNorm = normalizarTexto_(nova[1]);
+      const jaExiste = regraRows.find(r => normalizarTexto_(r[1]) === termoNorm);
+      if (!jaExiste) {
+        regras.appendRow(nova);
+        regrasAdicionadas.push(nova[1] + ' -> ' + nova[2]);
+      } else if (normalizarTexto_(jaExiste[2]) !== normalizarTexto_(nova[2]) || normalizarTexto_(jaExiste[3]) === 'nao') {
+        avisos.push('Regra existente preservada: ' + nova[1]);
+      }
+    });
+
+    const budgetsSheet = ss.getSheetByName(FINANCE_AI.SHEETS.BUDGETS);
+    if (budgetsSheet) {
+      sincronizarCategoriasOrcamento_(budgetsSheet);
+    }
+
+    SpreadsheetApp.flush();
+    const resultado = {
+      ok: true,
+      versao: FINANCE_AI.VERSION,
+      categoriasAdicionadas: categoriasAdicionadas,
+      regrasAdicionadas: regrasAdicionadas,
+      avisos: avisos
+    };
+    console.log(JSON.stringify(resultado));
+    return resultado;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testarMelhoriasV127() {
+  const baseV126 = testarMelhoriasV126();
+  const context = {
+    accounts: ['Santander', 'Nubank'],
+    accountDetails: [{ nome: 'Santander' }, { nome: 'Nubank' }],
+    categories: ['Outros', 'Outras receitas', 'Salario', 'Transporte', 'Lazer', 'Pets', 'Mercado', 'Assinaturas'],
+    categoriesByType: {
+      receita: ['Salario', 'Outras receitas'],
+      despesa: ['Outros', 'Transporte', 'Lazer', 'Pets', 'Mercado', 'Assinaturas'],
+      transferencia: ['Transferencia entre contas']
+    },
+    categoryDetails: [
+      { tipo: 'Receita', tipoNormalizado: 'receita', nome: 'Salario', palavrasChave: ['salario', 'holerite'] },
+      { tipo: 'Despesa', tipoNormalizado: 'despesa', nome: 'Pets', palavrasChave: ['racao', 'petshop'] },
+      { tipo: 'Despesa', tipoNormalizado: 'despesa', nome: 'Outros', palavrasChave: [] }
+    ],
+    categoryRules: [
+      { prioridade: 100, textoContem: '99', categoria: 'Transporte' },
+      { prioridade: 100, textoContem: 'bar', categoria: 'Lazer' },
+      { prioridade: 100, textoContem: 'spotify', categoria: 'Assinaturas' }
+    ]
+  };
+
+  const testes = [];
+  const add = (nome, ok) => testes.push({ nome: nome, ok: !!ok });
+
+  // 1. Palavra-chave da aba Categorias funciona quando nao ha regra explicita
+  const petRes = aplicarPoliticaCategoriaRC3F36_(
+    { tipo: 'Despesa', descricao: 'Compra de racao', categoria: 'Outros' },
+    'paguei 120 de racao no petshop',
+    context,
+    []
+  );
+  add('Palavras-chave de Categorias aplicam Pets', petRes.ok && petRes.transacao.categoria === 'Pets');
+
+  // 2. Fronteira de palavra evita falsos positivos ('99' em '19,99' e 'bar' em 'barbearia')
+  const falsoPositivoRes = aplicarPoliticaCategoriaRC3F36_(
+    { tipo: 'Despesa', descricao: 'Corte na barbearia', categoria: 'Outros' },
+    'paguei 19,99 na barbearia',
+    context,
+    []
+  );
+  add('Fronteira de palavra bloqueia falso positivo', falsoPositivoRes.ok && falsoPositivoRes.transacao.categoria === 'Outros');
+
+  // 3. RegrasCategorias tem precedencia sobre Assinaturas
+  const regraSobreAssinatura = aplicarPoliticaCategoriaRC3F36_(
+    { tipo: 'Despesa', descricao: 'Spotify', categoria: 'Outros' },
+    'paguei spotify',
+    context,
+    [{ servico: 'Spotify', categoria: 'Lazer', status: 'Ativa' }]
+  );
+  add('RegrasCategorias vence Assinaturas', regraSobreAssinatura.ok && regraSobreAssinatura.transacao.categoria === 'Assinaturas');
+
+  // 4. Despesa nao aceita categoria de Receita
+  const tipoIncompativel = aplicarPoliticaCategoriaRC3F36_(
+    { tipo: 'Despesa', descricao: 'Ajuste', categoria: 'Salario' },
+    'gastei 50 reais',
+    context,
+    []
+  );
+  add('Validacao por tipo impede Salario em Despesa', tipoIncompativel.ok && tipoIncompativel.transacao.categoria === 'Outros');
+
+  const resultado = {
+    ok: baseV126.ok && testes.every(t => t.ok),
+    v126: baseV126,
+    aprovados: testes.filter(t => t.ok).length,
+    total: testes.length,
+    testes: testes
+  };
   console.log(JSON.stringify(resultado));
   return resultado;
 }
